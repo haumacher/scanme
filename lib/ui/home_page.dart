@@ -9,11 +9,14 @@ import '../destination/destination_store.dart';
 import '../output/jpeg_info.dart';
 import '../profile/profile_store.dart';
 import '../profile/scan_profile.dart';
+import '../scan/camera_scanner.dart';
 import '../scan/page_processing.dart';
 import '../scan/scanned_page.dart';
 import '../scan/scanner.dart';
 import '../scan/scanner_features.dart';
 import '../storage/app_stores.dart';
+import 'camera_page.dart';
+import 'crop_page.dart';
 import 'deliver_dialog.dart';
 import 'destination_icon.dart';
 import 'destinations_page.dart';
@@ -48,12 +51,16 @@ class _HomePageState extends State<HomePage> {
   /// What became of the last document, once it was handed in or sent.
   String? _handedIn;
 
+  /// Whether the paper of a page is being cut out anew.
+  bool _cutting = false;
+
   bool get _scanning => _scan != null;
 
   @override
   void initState() {
     super.initState();
     // The document application learns the scanners of the profiles and may ask for scans.
+    CameraScanner.takePicture = _takePicture;
     _inbox.isBusy = () => _scanning;
     _inbox.scanWith = _scanForApplication;
     widget.store.addListener(_tellScanners);
@@ -80,6 +87,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    CameraScanner.takePicture = null;
     widget.store.removeListener(_tellScanners);
     _scan?.cancel();
     _links?.cancel();
@@ -119,7 +127,37 @@ class _HomePageState extends State<HomePage> {
       ),
     );
     final processing = profile.processing;
+    if (scanner is CameraScanner) {
+      return pages.asyncMap((page) async => (await preparePage(page, processing, photo: true)).jpeg);
+    }
     return processing.isNothing ? pages : pages.asyncMap((page) => processPage(page, processing));
+  }
+
+  /// Opens the camera for one picture, `null` if the user leaves it without one.
+  Future<Uint8List?> _takePicture() =>
+      Navigator.of(context).push<Uint8List>(MaterialPageRoute(builder: (_) => const CameraPage()));
+
+  /// Lets the user set the corners of the paper on a page anew.
+  Future<void> _crop(int index) async {
+    final page = _pages[index];
+    final choice = await Navigator.of(context)
+        .push<CropChoice>(MaterialPageRoute(builder: (_) => CropPage(page: page)));
+    if (choice == null || !mounted) {
+      return;
+    }
+    setState(() => _cutting = true);
+    try {
+      final cut = await page.cut(choice.quad);
+      // The page may have moved or gone meanwhile.
+      final at = _pages.indexWhere((each) => identical(each.raw, page.raw));
+      if (mounted && at >= 0) {
+        setState(() => _pages[at] = cut.turnedLike(_pages[at]));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _cutting = false);
+      }
+    }
   }
 
   /// Hands the pages shown in to the application connected, turned as the user turned them.
@@ -290,13 +328,20 @@ class _HomePageState extends State<HomePage> {
     }
 
     final processing = profile.processing;
+    final photo = profile.scanner is CameraScanner;
     // How fine a page is says the page itself in the best case, else the profile. A camera has
     // no such number.
-    final asked = profile.hasOptions ? profile.options.resolution.toDouble() : null;
-    final pages = profile.scanner.scan(profile.options).asyncMap((page) async {
-      final dpi = asked == null ? null : JpegInfo.of(page)?.dpi ?? asked;
-      return ScannedPage(await processPage(page, processing), dpi: dpi);
-    });
+    final asked = photo ? null : profile.options.resolution.toDouble();
+    final pages = profile.scanner
+        .scan(profile.options)
+        .asyncMap(
+          (picture) => ScannedPage.of(
+            picture,
+            processing,
+            photo: photo,
+            dpi: asked == null ? null : JpegInfo.of(picture)?.dpi ?? asked,
+          ),
+        );
     setState(() {
       _error = null;
       // The pages join those on the screen: a document is closed with Done, not with a scan.
@@ -393,6 +438,7 @@ class _HomePageState extends State<HomePage> {
                               setState(() => _pages[index] = _pages[index].turned(clockwise: clockwise));
                             },
                             onRemove: _scanning ? null : (index) => setState(() => _pages.removeAt(index)),
+                            onCrop: _cutting ? null : _crop,
                           ),
                   ),
                 ],
@@ -625,7 +671,7 @@ class _Empty extends StatelessWidget {
 }
 
 class _PageList extends StatelessWidget {
-  const _PageList(this.pages, {required this.onTurn, required this.onRemove});
+  const _PageList(this.pages, {required this.onTurn, required this.onRemove, required this.onCrop});
 
   final List<ScannedPage> pages;
 
@@ -634,6 +680,10 @@ class _PageList extends StatelessWidget {
 
   /// Takes the page at an index out of the document, `null` while that is not possible.
   final void Function(int index)? onRemove;
+
+  /// Lets the user set the corners of the paper on the page at an index, `null` while that is
+  /// not possible.
+  final void Function(int index)? onCrop;
 
   @override
   Widget build(BuildContext context) {
@@ -656,6 +706,11 @@ class _PageList extends StatelessWidget {
                     style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 ),
+              ),
+              IconButton(
+                onPressed: onCrop == null ? null : () => onCrop!(index),
+                icon: const Icon(Icons.crop),
+                tooltip: 'Crop: set the corners of the paper',
               ),
               IconButton(
                 onPressed: () => onTurn(index, clockwise: false),

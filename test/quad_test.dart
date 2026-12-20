@@ -1,0 +1,222 @@
+import 'dart:math' as math;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:scanme/scan/page_processing.dart';
+import 'package:scanme/scan/quad.dart';
+
+/// A photo of a sheet with lines of print on a dark table, the corners of the sheet being
+/// where [corners] says, in dots.
+img.Image photoOf(List<(int, int)> corners, {int width = 900, int height = 1200, int ground = 40}) {
+  final photo = img.Image(width: width, height: height)..clear(img.ColorRgb8(ground, ground, ground + 5));
+  img.fillPolygon(
+    photo,
+    vertices: [for (final (x, y) in corners) img.Point(x, y)],
+    color: img.ColorRgb8(235, 235, 228),
+  );
+  // Print: dark lines across the sheet, between its left and its right edge.
+  for (var line = 2; line < 18; line++) {
+    final t = line / 20;
+    final (x0, y0) = corners[0];
+    final (x1, y1) = corners[1];
+    final (x2, y2) = corners[2];
+    final (x3, y3) = corners[3];
+    final lx = x0 + (x3 - x0) * t, ly = y0 + (y3 - y0) * t;
+    final rx = x1 + (x2 - x1) * t, ry = y1 + (y2 - y1) * t;
+    img.drawLine(
+      photo,
+      x1: (lx + (rx - lx) * 0.1).round(),
+      y1: (ly + (ry - ly) * 0.1).round(),
+      x2: (lx + (rx - lx) * 0.9).round(),
+      y2: (ly + (ry - ly) * 0.9).round(),
+      color: img.ColorRgb8(30, 30, 30),
+      thickness: 4,
+    );
+  }
+  return photo;
+}
+
+void main() {
+  group('Quad', () {
+    test('knows the whole picture, its area and whether it folds in', () {
+      expect(Quad.whole.isWhole, isTrue);
+      expect(Quad.whole.area, 1);
+      expect(Quad.whole.isConvex, isTrue);
+
+      const half = Quad((x: 0, y: 0), (x: 0.5, y: 0), (x: 0.5, y: 1), (x: 0, y: 1));
+      expect(half.isWhole, isFalse);
+      expect(half.area, closeTo(0.5, 1e-9));
+
+      // Two corners swapped: the outline crosses itself.
+      const crossed = Quad((x: 0, y: 0), (x: 1, y: 1), (x: 1, y: 0), (x: 0, y: 1));
+      expect(crossed.isConvex, isFalse);
+      expect(half.withCorner(1, (x: 0.6, y: 0.1)).topRight, (x: 0.6, y: 0.1));
+    });
+  });
+
+  group('warp', () {
+    test('leaves the whole picture as it is', () {
+      final picture = photoOf([(100, 100), (800, 100), (800, 1100), (100, 1100)]);
+      final same = warp(picture, Quad.whole);
+
+      expect((same.width, same.height), (picture.width, picture.height));
+      for (final (x, y) in [(50, 50), (450, 300), (120, 1090), (700, 640)]) {
+        expect(same.getPixel(x, y).r, closeTo(picture.getPixel(x, y).r, 2), reason: 'at $x, $y');
+      }
+    });
+
+    test('cuts a slanted sheet out as a rectangle', () {
+      // A sheet seen from an angle: the far edge is shorter than the near one.
+      final corners = [(250, 200), (650, 220), (780, 1000), (120, 960)];
+      final photo = photoOf(corners);
+      final quad = Quad(
+        (x: 250 / 900, y: 200 / 1200),
+        (x: 650 / 900, y: 220 / 1200),
+        (x: 780 / 900, y: 1000 / 1200),
+        (x: 120 / 900, y: 960 / 1200),
+      );
+
+      final sheet = warp(photo, quad);
+
+      // As wide as the longer of the two edges that run across, as high as the longer side.
+      expect(sheet.width, closeTo(661, 3));
+      expect(sheet.height, closeTo(791, 3));
+      // Paper up to the edges, nothing of the table.
+      for (final (x, y) in [
+        (6, 6),
+        (sheet.width - 7, 6),
+        (6, sheet.height - 7),
+        (sheet.width - 7, sheet.height - 7),
+      ]) {
+        expect(sheet.getPixel(x, y).r, greaterThan(200), reason: 'at $x, $y');
+      }
+      // The lines of print run straight across now: a row is either print or paper.
+      var printed = 0;
+      for (var y = 0; y < sheet.height; y++) {
+        final left = sheet.getPixel(sheet.width ~/ 4, y).r < 120;
+        final right = sheet.getPixel(sheet.width * 3 ~/ 4, y).r < 120;
+        if (left && right) printed++;
+      }
+      expect(printed, greaterThan(30));
+    });
+
+    test('paints what lies outside the picture in the color asked for', () {
+      final picture = img.Image(width: 100, height: 100)..clear(img.ColorRgb8(200, 200, 200));
+      const beyond = Quad((x: -0.5, y: 0), (x: 0.5, y: 0), (x: 0.5, y: 1), (x: -0.5, y: 1));
+
+      final filled = warp(picture, beyond, fill: (10, 20, 30));
+      expect((filled.getPixel(10, 50).r, filled.getPixel(10, 50).b), (10, 30));
+      expect(filled.getPixel(90, 50).r, 200);
+
+      // Without a color the edge of the picture is drawn out.
+      expect(warp(picture, beyond).getPixel(10, 50).r, 200);
+    });
+  });
+
+  group('findPaper', () {
+    void expectNear(Quad? found, List<(int, int)> corners, {int width = 900, int height = 1200}) {
+      expect(found, isNotNull);
+      for (var n = 0; n < 4; n++) {
+        final (x, y) = corners[n];
+        expect(found!.corners[n].x * width, closeTo(x, 20), reason: 'x of corner $n in $found');
+        expect(found.corners[n].y * height, closeTo(y, 20), reason: 'y of corner $n in $found');
+      }
+    }
+
+    test('finds a sheet on a dark table', () {
+      final corners = [(150, 180), (760, 180), (760, 1040), (150, 1040)];
+      expectNear(findPaper(photoOf(corners)), corners);
+    });
+
+    test('finds a sheet seen from an angle and lying askew', () {
+      final corners = [(250, 200), (650, 220), (780, 1000), (120, 960)];
+      expectNear(findPaper(photoOf(corners)), corners);
+
+      final askew = [(300, 150), (820, 260), (640, 1080), (110, 950)];
+      expectNear(findPaper(photoOf(askew)), askew);
+    });
+
+    test('finds nothing where the picture is all paper or all table', () {
+      expect(findPaper(img.Image(width: 300, height: 400)..clear(img.ColorRgb8(230, 230, 230))), isNull);
+      expect(findPaper(img.Image(width: 300, height: 400)..clear(img.ColorRgb8(30, 30, 30))), isNull);
+      expect(findPaper(photoOf([(0, 0), (899, 0), (899, 1199), (0, 1199)])), isNull);
+    });
+
+    test('takes no bright thing without four corners for a sheet', () {
+      final photo = img.Image(width: 600, height: 600)..clear(img.ColorRgb8(30, 30, 30));
+      // A bright L.
+      img.fillRect(photo, x1: 100, y1: 100, x2: 200, y2: 500, color: img.ColorRgb8(240, 240, 240));
+      img.fillRect(photo, x1: 100, y1: 400, x2: 500, y2: 500, color: img.ColorRgb8(240, 240, 240));
+      expect(findPaper(photo), isNull);
+    });
+  });
+
+  group('preparing a page', () {
+    test('cuts the sheet out of a photo and keeps the photo', () {
+      final corners = [(250, 200), (650, 220), (780, 1000), (120, 960)];
+      final photo = img.encodeJpg(photoOf(corners), quality: 90);
+
+      final prepared = preparePageNow(photo, const PageProcessing(), photo: true);
+
+      expect(prepared.quad, isNotNull);
+      expect(prepared.raw, same(photo));
+      final sheet = img.decodeJpg(prepared.jpeg)!;
+      expect(sheet.width, closeTo(661, 30));
+      expect(sheet.height, closeTo(791, 30));
+      expect(sheet.getPixel(12, 12).r, greaterThan(180));
+    });
+
+    test('makes a large photo smaller', () {
+      final large = img.encodeJpg(img.Image(width: 4000, height: 2000)..clear(img.ColorRgb8(200, 200, 200)));
+      final kept = img.decodeJpg(preparePageNow(large, const PageProcessing(), photo: true).raw)!;
+      expect((kept.width, kept.height), (3000, 1500));
+    });
+
+    test('turns a receipt lying askew on the glass upright, as before', () {
+      // A white lid, on it a receipt with a gray rim and lines of print, lying askew by 8 degrees.
+      final receipt = img.Image(width: 300, height: 700, numChannels: 4)..clear(img.ColorRgba8(215, 215, 215, 255));
+      img.fillRect(receipt, x1: 4, y1: 4, x2: 295, y2: 695, color: img.ColorRgb8(250, 250, 250));
+      for (var y = 40; y < 660; y += 24) {
+        img.fillRect(
+          receipt,
+          x1: 30,
+          y1: y,
+          x2: 30 + 120 + (y * 7) % 110,
+          y2: y + 8,
+          color: img.ColorRgb8(20, 20, 20),
+        );
+      }
+      final glass = img.Image(width: 1000, height: 1400)..clear(img.ColorRgb8(255, 255, 255));
+      img.compositeImage(
+        glass,
+        img.copyRotate(receipt, angle: 8, interpolation: img.Interpolation.linear),
+        dstX: 300,
+        dstY: 250,
+      );
+      final scan = img.encodeJpg(glass, quality: 92);
+
+      final prepared = preparePageNow(scan, const PageProcessing(straighten: true, trim: true), photo: false);
+
+      expect(prepared.quad, isNotNull);
+      expect(prepared.raw, same(scan));
+      final page = img.decodeJpg(prepared.jpeg)!;
+      // About the size of the receipt, upright: higher than wide by the ratio of the receipt.
+      expect(page.width, closeTo(300, 60));
+      expect(page.height, closeTo(700, 60));
+      // The angle the top edge of the quad has is that of the receipt.
+      final quad = prepared.quad!;
+      final angle = math.atan2(
+        (quad.topRight.y - quad.topLeft.y) * 1400,
+        (quad.topRight.x - quad.topLeft.x) * 1000,
+      );
+      expect(angle * 180 / math.pi, closeTo(8, 1));
+    });
+
+    test('leaves a page alone that nothing is to be done to', () {
+      final scan = img.encodeJpg(img.Image(width: 200, height: 300)..clear(img.ColorRgb8(255, 255, 255)));
+      final prepared = preparePageNow(scan, const PageProcessing(), photo: false);
+      expect(prepared.quad, isNull);
+      expect(prepared.jpeg, same(scan));
+    });
+  });
+}

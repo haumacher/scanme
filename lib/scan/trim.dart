@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import 'quad.dart';
+
 /// What stands out from the lid of the scanner on a scanned page: what is printed and, where it
 /// shows, the edge of the sheet.
 ///
@@ -228,6 +230,41 @@ class PageContent {
     // A picture without lines has no angle that stands out from the others: it is left as it lies.
     final usual = (rough..sort())[rough.length ~/ 2];
     return most < usual * 2 ? 0 : best;
+  }
+
+  /// The corners of what [straightened] keeps of the page, as they lie on the page as scanned:
+  /// the paper lying askew by [degrees], and with [trim] only what stands out of it, with a
+  /// small margin around.
+  Quad quad(double degrees, {required bool trim}) {
+    final sine = math.sin(degrees * math.pi / 180);
+    final cosine = math.cos(degrees * math.pi / 180);
+    final centerX = width / 2;
+    final centerY = height / 2;
+
+    var left = -centerX, right = centerX, top = -centerY, bottom = centerY;
+    if (trim && !isEmpty) {
+      left = top = double.infinity;
+      right = bottom = double.negativeInfinity;
+      for (var n = 0; n < _columns.length; n++) {
+        final x = (_columns[n] + 0.5) * step - centerX;
+        final y = (_rows[n] + 0.5) * step - centerY;
+        final across = x * cosine + y * sine;
+        final down = y * cosine - x * sine;
+        if (across < left) left = across;
+        if (across > right) right = across;
+        if (down < top) top = down;
+        if (down > bottom) bottom = down;
+      }
+      left -= step + _margin;
+      top -= step + _margin;
+      right += step + _margin;
+      bottom += step + _margin;
+    }
+    Corner corner(double across, double down) => (
+      x: (centerX + across * cosine - down * sine) / width,
+      y: (centerY + across * sine + down * cosine) / height,
+    );
+    return Quad(corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom));
   }
 
   /// The page turned back by [degrees], so that a paper lying askew by that angle stands

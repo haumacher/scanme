@@ -36,12 +36,12 @@ class ScanProfile {
   /// Whether the empty glass around what stands out is cut away after the scan.
   final bool trim;
 
-  /// Whether a paper lying askew on the glass is turned upright after the scan. A camera does
-  /// that itself, so this is the rule for every other scanner.
+  /// Whether a paper lying askew on the glass is turned upright after the scan. In a photo the
+  /// sheet is searched for anyway, so this is a setting of every other scanner.
   final bool straighten;
 
-  /// Whether dark rims are painted in the color of the paper after the scan. A camera leaves
-  /// them where it has not cut the page out exactly, so that is the rule for a camera.
+  /// Whether dark rims are painted in the color of the paper after the scan. A photo has them
+  /// where the corners of the sheet were not hit exactly, so that is the rule for a camera.
   final bool cleanEdges;
 
   /// By how many quarter turns clockwise every page is turned after the scan, 0 to 3: for a

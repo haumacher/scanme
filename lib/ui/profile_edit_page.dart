@@ -105,8 +105,8 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
             Padding(
               padding: const EdgeInsets.only(top: 16, bottom: 8),
               child: Text(
-                'The camera finds the edges of the paper and straightens the picture itself. '
-                'A dark table under a white paper makes that easy for it.',
+                'ScanMe finds the sheet in the picture and cuts it out. A dark table under a white '
+                'paper makes that easy. The corners can be moved afterwards with Crop.',
                 style: theme.textTheme.bodyMedium,
               ),
             ),

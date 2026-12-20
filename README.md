@@ -12,8 +12,8 @@ server needs no access to the scanner.
 - **eSCL (AirScan)** over HTTP, found by mDNS. Works on every platform, the phone included.
 - **WSD-Scan** (Web Services on Devices), SOAP over HTTP, found by WS-Discovery. Works on every
   platform as well. Many devices that do not speak eSCL speak this.
-- **The camera** of a phone, with the document camera of the system (ML Kit on Android, VisionKit
-  on iOS) finding the edges of the paper and straightening the picture.
+- **The camera** of a phone. ScanMe takes the picture itself, on a page with nothing but the
+  view of the camera, the release and the light, and finds the sheet in the picture afterwards.
 - **SANE** through the program `scanimage`, on Linux only. That covers USB scanners and every
   network scanner SANE has a driver for.
 
@@ -31,22 +31,33 @@ color or gray, resolution, paper size). The same scanner can be set up several t
 once in gray for letters and once in color for photos, and the profile to scan with is chosen
 from a menu.
 
-Three things can be done to a page after the scan:
+### One page, whatever it came from
 
-- **Straighten** turns a paper that lies askew on the glass upright, by up to 45 degrees. The
-  angle is found from the lines of the text and the edges of the sheet. It cannot tell top from
-  bottom: a paper lying upside down stays upside down.
-- **Trim to the paper** cuts the empty glass away, for a receipt that is smaller than the paper
-  size. What counts is everything that stands out from the lid of the scanner.
-- **Fill dark rims** paints what is left of a dark background along the edges in the color of
-  the paper beside it. That is meant for the camera, which does not cut a page out exactly.
+A page is kept as the scanner or the camera delivered it, together with the four corners of the
+paper in it. The paper inside the corners is what is shown and sent: cut out, turned upright, and
+with the slant of a photo taken out. The corners are found when the page comes in:
 
-A scanner the paper always lies the same wrong way on gets **Turn every page** in its profile: a
-quarter to the left or the right, or upside down.
+- In a scan, from what stands out from the lid of the scanner. **Straighten** turns a paper that
+  lies askew on the glass upright, by up to 45 degrees; the angle is found from the lines of the
+  text and the edges of the sheet. **Trim to the paper** leaves the empty glass out, for a receipt
+  that is smaller than the paper size. Both are settings of the profile.
+- In a photo, as a bright sheet on a darker ground. A dark table under a white paper makes that
+  easy; a sheet on a ground as bright as itself is not found, and the whole photo is the page.
 
-A single page that came out lying on its side or upside down is turned with the buttons above it,
-in quarter turns, before Done sends the document. The turn is only noted and worked into the picture when the page is handed on, so
-that turning costs no quality.
+Every page has the same buttons above it, whatever it came from:
+
+- **Crop** shows the picture as delivered with the four corners, to be moved with a finger. "Find
+  the paper" searches again, "Whole picture" takes everything.
+- **Turn left** and **turn right**, in quarter turns. The turn is only noted and worked into the
+  picture when the page is handed on, so that turning costs no quality.
+- **Remove** takes the page out of the document.
+
+Nothing of that touches the picture as delivered, so that each of it can be done again.
+
+Two more settings of a profile: **Fill dark rims** paints what is left of a dark ground along the
+edges in the color of the paper beside it, for a sheet whose corners were not hit exactly.
+**Turn every page** turns by a quarter to the left or the right or upside down, for a scanner the
+paper always lies the same wrong way on. It cannot be told top from bottom by itself.
 
 ## State
 
@@ -68,8 +79,8 @@ name.
 
 The flow is the same whatever takes the picture, a scanner or the camera: the pages come up on
 the screen, large, each with buttons that turn it or take it out; "Page" scans a further page of
-the same document; "Done" closes the document. The camera of an Android phone takes one page at a
-time for that reason, so that pages are added in one place only. At that moment it goes to the place the scanner
+the same document; "Done" closes the document. The camera takes one picture at a time, so that
+pages are added in one place only. At that moment it goes to the place the scanner
 profile names, or, with "Ask every time", the question where to comes up, offering the application
 connected and the destinations. Once the document has arrived the screen is free for the next
 one; if it has not, the pages stay and Done tries again.
@@ -167,7 +178,13 @@ exists it stays in use.
 - `lib/scan/scanner_features.dart` – how a scanner is named towards an application, and whether it
   has a feeder and scans both sides.
 - `lib/scan/sane_scanner.dart` – scanning through SANE.
-- `lib/scan/camera_scanner.dart` – scanning with the camera of a phone.
+- `lib/scan/camera_scanner.dart`, `lib/ui/camera_page.dart` – taking a picture with the camera of a
+  phone.
+- `lib/scan/quad.dart` – the four corners of the paper in a picture: finding a sheet in a photo,
+  and cutting the paper out as a rectangle.
+- `lib/scan/scanned_page.dart` – a page of a document: the picture as delivered, the corners, the
+  turn.
+- `lib/ui/crop_page.dart` – moving the corners of the paper.
 - `lib/scan/trim.dart`, `lib/scan/edges.dart`, `lib/scan/page_processing.dart` – what is done to
   a page after the scan.
 - `lib/escl/escl_client.dart` – the eSCL protocol, plain Dart.
