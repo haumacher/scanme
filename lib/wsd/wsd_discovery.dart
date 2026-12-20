@@ -42,37 +42,46 @@ abstract final class WsdDiscovery {
   /// device is asked, which also works where multicast is not allowed or does not get through.
   static Future<List<DiscoveredWsdScanner>> find({
     InternetAddress? target,
-    Duration timeout = const Duration(seconds: 3),
+    Duration timeout = const Duration(seconds: 5),
     http.Client? httpClient,
   }) async {
     final answers = <String, ({String endpoint, Uri metadata})>{};
-    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    final sockets = await _sockets(multicast: target == null);
     try {
-      socket.listen((event) {
-        if (event != RawSocketEvent.read) {
-          return;
-        }
-        final datagram = socket.receive();
-        if (datagram == null) {
-          return;
-        }
-        final match = parseProbeMatch(utf8.decode(datagram.data, allowMalformed: true));
-        if (match != null) {
-          // The device is reached where its answer came from, whatever name it gives itself.
-          answers[match.endpoint] = (
-            endpoint: match.endpoint,
-            metadata: match.metadata.replace(host: datagram.address.address),
-          );
-        }
-      });
+      for (final socket in sockets) {
+        socket.listen((event) {
+          if (event != RawSocketEvent.read) {
+            return;
+          }
+          final datagram = socket.receive();
+          if (datagram == null) {
+            return;
+          }
+          final match = parseProbeMatch(utf8.decode(datagram.data, allowMalformed: true));
+          if (match != null) {
+            // The device is reached where its answer came from, whatever name it gives itself.
+            answers[match.endpoint] = (
+              endpoint: match.endpoint,
+              metadata: match.metadata.replace(host: datagram.address.address),
+            );
+          }
+        });
+      }
       final message = utf8.encode(probe());
-      // Datagrams get lost: ask twice.
-      for (var n = 0; n < 2; n++) {
-        socket.send(message, target ?? multicastAddress, port);
-        await Future<void>.delayed(timeout ~/ 2);
+      // Datagrams get lost, and a device that sleeps misses the first ones: ask again and again,
+      // at first quickly, and listen on after the last question.
+      const questions = [0.0, 0.1, 0.3, 0.6];
+      for (var n = 0; n < questions.length; n++) {
+        for (final socket in sockets) {
+          socket.send(message, target ?? multicastAddress, port);
+        }
+        final next = n + 1 < questions.length ? questions[n + 1] : 1.0;
+        await Future<void>.delayed(timeout * (next - questions[n]));
       }
     } finally {
-      socket.close();
+      for (final socket in sockets) {
+        socket.close();
+      }
     }
 
     final client = httpClient ?? http.Client();
@@ -93,6 +102,39 @@ abstract final class WsdDiscovery {
         client.close();
       }
     }
+  }
+
+  /// The sockets to ask through. A question to the whole network leaves through every network
+  /// this device is in: on a phone the mobile network may be the one preferred, where no scanner
+  /// is.
+  static Future<List<RawDatagramSocket>> _sockets({required bool multicast}) async {
+    final sockets = <RawDatagramSocket>[];
+    if (multicast) {
+      try {
+        final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
+        for (final address in interfaces.expand((interface) => interface.addresses)) {
+          final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+          try {
+            socket.setRawOption(
+              RawSocketOption(
+                RawSocketOption.levelIPv4,
+                RawSocketOption.IPv4MulticastInterface,
+                address.rawAddress,
+              ),
+            );
+            sockets.add(socket);
+          } on Exception {
+            socket.close();
+          }
+        }
+      } on Exception {
+        // The networks cannot be listed: the preferred one has to do.
+      }
+    }
+    if (sockets.isEmpty) {
+      sockets.add(await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0));
+    }
+    return sockets;
   }
 
   /// Reads the answer to a search. Results in the identifier of the device and the address its

@@ -27,6 +27,12 @@ class SaneOption {
   /// The single choices of an option that offers a list of words.
   List<String> get choices => values.split('|');
 
+  /// The upper end of an option that takes a range, for example 215.9 of `0..215.9mm`.
+  double? get max {
+    final range = RegExp(r'\.\.(\d+(?:\.\d+)?)').firstMatch(values);
+    return range == null ? null : double.parse(range.group(1)!);
+  }
+
   /// The value nearest to [wanted] that the option takes.
   int nearest(int wanted) {
     final range = RegExp(r'(\d+)\.\.(\d+)').firstMatch(values);
@@ -42,7 +48,8 @@ class SaneOption {
 
   /// Reads the options that can be set out of what `scanimage -A` prints.
   static Map<String, SaneOption> parse(String help) {
-    final line = RegExp(r'^\s+--([\w-]+)(?:\[=\(|\s)(\S+).*$', multiLine: true);
+    // "--resolution 100|300dpi [300]", "--preview[=(yes|no)] [no]", "-x 0..215.9mm [215.9]"
+    final line = RegExp(r'^\s+--?([\w-]+)(?:\[=\(|\s)(\S+).*$', multiLine: true);
     return {
       for (final match in line.allMatches(help))
         // An option the device lists as inactive is refused when it is set.
@@ -71,6 +78,9 @@ class SaneScanner implements Scanner {
   @override
   String get kind => 'SANE';
 
+  @override
+  Map<String, Object?> toJson() => {'kind': 'sane', 'name': name, 'device': device};
+
   /// Whether scanning through SANE is possible on this machine at all.
   static bool get supported => Platform.isLinux;
 
@@ -96,13 +106,10 @@ class SaneScanner implements Scanner {
         SaneScanner(name.trim(), device),
   ];
 
-  /// The arguments of `scanimage` for a scan with the [options] the device offers.
-  static List<String> arguments(
-    String device,
-    Map<String, SaneOption> options,
-    ScanSource source,
-    int resolution,
-  ) {
+  /// The arguments of `scanimage` for a scan as [scan] asks for, with the [options] the device offers.
+  static List<String> arguments(String device, Map<String, SaneOption> options, ScanOptions scan) {
+    final source = scan.source;
+    final resolution = scan.resolution;
     final arguments = ['-d', device, '--format=jpeg'];
 
     final resolutions = options['resolution'];
@@ -110,8 +117,16 @@ class SaneScanner implements Scanner {
       arguments.add('--resolution=${resolutions.nearest(resolution)}');
     }
     final modes = options['mode']?.choices ?? const [];
-    if (modes.contains('Color')) {
-      arguments.add('--mode=Color');
+    final mode = scan.color == ScanColor.gray && modes.contains('Gray') ? 'Gray' : 'Color';
+    if (modes.contains(mode)) {
+      arguments.add('--mode=$mode');
+    }
+    // The region lies in the corner of the glass; without a paper size it is the whole glass.
+    for (final (name, wanted) in [('x', scan.paper?.widthMm), ('y', scan.paper?.heightMm)]) {
+      final most = options[name]?.max;
+      if (most != null) {
+        arguments.addAll(['-$name', '${wanted == null || wanted > most ? most : wanted}']);
+      }
     }
     // Devices name their sources as they like: "ADF", "Automatic Document Feeder", "Flatbed".
     final sources = options['source']?.choices ?? const [];
@@ -126,17 +141,13 @@ class SaneScanner implements Scanner {
   }
 
   @override
-  Stream<Uint8List> scan(ScanSource source, {int resolution = 300}) async* {
+  Stream<Uint8List> scan(ScanOptions scan) async* {
+    final source = scan.source;
     final help = await Process.run(command, ['-d', device, '-A']);
     if (help.exitCode != 0) {
       throw SaneException(_message(help.stderr as String));
     }
-    final arguments = SaneScanner.arguments(
-      device,
-      SaneOption.parse(help.stdout as String),
-      source,
-      resolution,
-    );
+    final arguments = SaneScanner.arguments(device, SaneOption.parse(help.stdout as String), scan);
 
     if (source == ScanSource.platen) {
       yield await _run(arguments, collectOutput: true);

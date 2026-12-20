@@ -81,12 +81,24 @@ void main() {
 
   test('fits the ticket to the scanner', () {
     final capabilities = WsdCapabilities.parse(_elements);
-    final ticket = WsdClient.ticket(capabilities, ScanSource.platen, 200);
+    final ticket = WsdClient.ticket(capabilities, const ScanOptions(resolution: 200, paper: null));
 
     expect(ticket, contains('<sca:Format>exif</sca:Format>'));
     expect(ticket, contains('<sca:Resolution><sca:Width>100</sca:Width>'));
     expect(ticket, contains('<sca:ScanRegionHeight>11000</sca:ScanRegionHeight>'));
-    expect(() => WsdClient.ticket(capabilities, ScanSource.feeder, 300), throwsA(isA<WsdException>()));
+    expect(ticket, contains('<sca:ColorProcessing>RGB24</sca:ColorProcessing>'));
+
+    final small = WsdClient.ticket(
+      capabilities,
+      const ScanOptions(color: ScanColor.gray, paper: PaperSize.a5),
+    );
+    expect(small, contains('<sca:ColorProcessing>Grayscale8</sca:ColorProcessing>'));
+    expect(small, contains('<sca:ScanRegionWidth>5827</sca:ScanRegionWidth>'));
+    expect(small, contains('<sca:ScanRegionHeight>8268</sca:ScanRegionHeight>'));
+    expect(
+      () => WsdClient.ticket(capabilities, const ScanOptions(source: ScanSource.feeder)),
+      throwsA(isA<WsdException>()),
+    );
   });
 
   test('scans a page from the glass plate', () async {
@@ -110,7 +122,7 @@ void main() {
       }),
     );
 
-    final pages = await client.scan(ScanSource.platen).toList();
+    final pages = await client.scan(const ScanOptions()).toList();
 
     expect(pages, [
       [1, 2, 3],
@@ -140,7 +152,7 @@ void main() {
     );
 
     await expectLater(
-      client.scan(ScanSource.platen).toList(),
+      client.scan(const ScanOptions()).toList(),
       throwsA(isA<WsdException>().having((e) => e.code, 'code', WsdClient.noImagesAvailable)),
     );
   });

@@ -13,6 +13,8 @@ All options specific to device `airscan:w1:EPSON ET-2710 Series':
         Selects the scan source (such as a document-feeder).
   Geometry:
     -l 0..215.9mm [0]
+    -x 0..215.9mm [215.9]
+    -y 0..297.18mm [297.18]
     --preview[=(yes|no)] [no]
 ''';
 
@@ -37,15 +39,36 @@ void main() {
   test('builds the call for the glass plate and for the feeder', () {
     final options = SaneOption.parse(_help);
 
-    expect(SaneScanner.arguments('dev', options, ScanSource.platen, 300), [
+    expect(SaneScanner.arguments('dev', options, const ScanOptions()), [
       '-d',
       'dev',
       '--format=jpeg',
       '--resolution=300',
       '--mode=Color',
+      '-x',
+      '210.0',
+      '-y',
+      '297.0',
       '--source=Flatbed',
     ]);
-    expect(SaneScanner.arguments('dev', options, ScanSource.feeder, 150).last, '--source=ADF');
+    expect(
+      SaneScanner.arguments(
+        'dev',
+        options,
+        const ScanOptions(source: ScanSource.feeder, resolution: 150),
+      ).last,
+      '--source=ADF',
+    );
+  });
+
+  test('scans in gray and the whole glass when asked to', () {
+    final arguments = SaneScanner.arguments(
+      'dev',
+      SaneOption.parse(_help),
+      const ScanOptions(color: ScanColor.gray, paper: null),
+    );
+
+    expect(arguments, containsAllInOrder(['--mode=Gray', '-x', '215.9', '-y', '297.18']));
   });
 
   test('leaves out an option the device lists as inactive', () {
@@ -55,7 +78,7 @@ void main() {
     --source auto|Flatbed [inactive]
 ''');
 
-    expect(SaneScanner.arguments('dev', options, ScanSource.platen, 250), [
+    expect(SaneScanner.arguments('dev', options, const ScanOptions(resolution: 250)), [
       '-d',
       'dev',
       '--format=jpeg',
@@ -68,7 +91,7 @@ void main() {
     final options = SaneOption.parse('    --source Flatbed [Flatbed]\n');
 
     expect(
-      () => SaneScanner.arguments('dev', options, ScanSource.feeder, 300),
+      () => SaneScanner.arguments('dev', options, const ScanOptions(source: ScanSource.feeder)),
       throwsA(isA<SaneException>()),
     );
   });

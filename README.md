@@ -19,27 +19,49 @@ server needs no access to the scanner.
 
 An address typed in by hand is asked for eSCL first and for WSD then.
 
-On iOS, searching for WSD scanners sends multicast datagrams, which needs the entitlement
-`com.apple.developer.networking.multicast` that Apple grants on request. Without it, type in the
-address of the scanner: asking a single device needs no multicast.
+A WSD scanner is searched for in two ways, because a question to the whole network is not always
+answered: with such a question (multicast), and by asking every printer or scanner that announces
+itself by mDNS directly. On iOS the first way needs the entitlement
+`com.apple.developer.networking.multicast` that Apple grants on request; the second does not.
+
+## Scanner profiles
+
+A scanner is set up as a profile: a name, the scanner, and how to scan with it (glass or feeder,
+color or gray, resolution, paper size). The same scanner can be set up several times, for example
+once in gray for letters and once in color for photos, and the profile to scan with is chosen
+from a menu.
+
+Two things can be done to a page after the scan:
+
+- **Trim to the paper** cuts the empty glass away, for a receipt that is smaller than the paper
+  size. What counts is everything that stands out from the lid of the scanner. The page is not
+  turned: a paper lying askew stays askew.
+- **Fill dark rims** paints what is left of a dark background along the edges in the color of
+  the paper beside it. That is meant for the camera, which does not cut a page out exactly.
 
 ## State
 
 - Finding scanners (mDNS, WS-Discovery, SANE) and typing in the address of a network scanner by hand.
-- Scanning from the glass plate or the document feeder and showing the pages.
+- Setting up profiles, scanning with the profile chosen and showing the pages.
 - Not yet: sending the pages to a server.
 
 ## Layout
 
 - `lib/scan/scanner.dart` – what a scanner is, whatever way it is reached.
+- `lib/scan/scan_options.dart` – how a page is to be scanned, whatever the scanner.
 - `lib/scan/sane_scanner.dart` – scanning through SANE.
 - `lib/scan/camera_scanner.dart` – scanning with the camera of a phone.
+- `lib/scan/trim.dart`, `lib/scan/edges.dart`, `lib/scan/page_processing.dart` – what is done to
+  a page after the scan.
 - `lib/escl/escl_client.dart` – the eSCL protocol, plain Dart.
 - `lib/escl/scanner_discovery.dart` – finding eSCL scanners in the local network.
 - `lib/wsd/wsd_client.dart` – the WSD-Scan protocol, plain Dart.
 - `lib/wsd/wsd_discovery.dart` – finding WSD scanners in the local network.
 - `lib/wsd/soap.dart` – the pieces of SOAP that WSD needs.
-- `lib/main.dart` – the user interface.
+- `lib/profile/` – the profiles and where they are kept.
+- `lib/ui/` – the user interface.
+- `assets/icon/` – the logo. The launcher icons are generated from it with
+  `dart run flutter_launcher_icons`.
 
 ## Platforms
 

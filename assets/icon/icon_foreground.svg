@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#19b3a3"/><stop offset="1" stop-color="#0a6b63"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd166" stop-opacity="0.55"/><stop offset="1" stop-color="#ffd166" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(512 512) scale(0.62) translate(-512 -512)">
+    <!-- the paper -->
+    <path d="M330 190 h270 l124 124 v484 a36 36 0 0 1 -36 36 h-358 a36 36 0 0 1 -36 -36 v-572 a36 36 0 0 1 36 -36 z" fill="#ffffff"/>
+    <path d="M600 190 l124 124 h-92 a32 32 0 0 1 -32 -32 z" fill="#b9e4dd"/>
+    <!-- what is written on it -->
+    <g fill="#c3d2cf">
+      <rect x="366" y="300" width="170" height="30" rx="15"/>
+      <rect x="366" y="372" width="292" height="30" rx="15"/>
+      <rect x="366" y="444" width="292" height="30" rx="15"/>
+      <rect x="366" y="660" width="292" height="30" rx="15"/>
+      <rect x="366" y="732" width="200" height="30" rx="15"/>
+    </g>
+    <!-- the light of the scanner passing over it -->
+    <rect x="200" y="512" width="624" height="150" fill="url(#glow)"/>
+    <rect x="176" y="536" width="672" height="48" rx="24" fill="#ffd166"/>
+  </g>
+</svg>
