@@ -80,6 +80,10 @@ longer side becomes that of A4.
 - **WebDAV**: Nextcloud, ownCloud, a NAS, many online disks. The address is that of the folder
   (Nextcloud: `https://host/remote.php/dav/files/USER/Scans`), with a user name and best an app
   password. A missing folder is made.
+  For Nextcloud there is a shorter way: under Settings, Security, Nextcloud creates an app
+  password and shows it as "QR code for mobile apps". On a phone, "Scan QR code" reads it; anywhere,
+  the text of the code (`nc://login/user:…&password:…&server:…`) can be pasted into the address.
+  ScanMe asks the server for the user ID of the account and fills in the folder `Scans` of it.
 - **Paperless-ngx**: the address of the archive and an API token. The scan is handed to the
   consumer of Paperless, its name becomes the title.
 - **HTTP upload**: any server that takes a file with `PUT` (the name of the file is added to the
@@ -158,6 +162,7 @@ exists it stays in use.
   say: the settings it asks for, how files get there.
 - `lib/destination/*_destination.dart` – the kinds; those for servers are plain Dart.
 - `lib/destination/destination_store.dart` – the destinations and how they are remembered.
+- `lib/ui/qr_scan_page.dart` – reading a QR code with the camera of a phone.
 - `lib/ui/destinations_page.dart`, `lib/ui/destination_edit_page.dart`, `lib/ui/deliver_dialog.dart` –
   setting destinations up and sending to one. The settings page is drawn from what the kind asks for.
 - `android/app/src/main/kotlin/…/MainActivity.kt` – choosing a folder and writing into it on Android.

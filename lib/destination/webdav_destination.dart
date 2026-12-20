@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 import '../output/scan_files.dart';
@@ -42,6 +44,66 @@ class WebDavKind extends DestinationKind {
 
   @override
   bool get canCheck => true;
+
+  @override
+  String get linkHelp =>
+      'Nextcloud: open Settings, Security in the browser, create an app password for ScanMe and choose '
+      '"Show QR code for mobile apps".';
+
+  /// The folder of a Nextcloud account the scans go to as long as the user names no other.
+  static const nextcloudFolder = 'Scans';
+
+  @override
+  bool isLink(String text) => NextcloudLogin.parse(text) != null;
+
+  /// Turns the login link of Nextcloud into the address of a folder of that account.
+  ///
+  /// The files of an account are found under its user ID, which may differ from the name the
+  /// user signs in with (an e-mail address, say). The server is asked for it, which shows at the
+  /// same time whether it accepts the password.
+  @override
+  Future<Map<String, String>> settingsOfLink(String link) {
+    final login = NextcloudLogin.parse(link);
+    if (login == null) {
+      throw const DeliveryException('That is no login link of Nextcloud.');
+    }
+    final server = asFolder(login.server);
+    return withClient(_newClient, (client) async {
+      final response = await sendBytes(
+        client,
+        'GET',
+        server.resolve('ocs/v2.php/cloud/user?format=json'),
+        headers: {
+          'Authorization': basicAuthorization(login.user, login.password),
+          'OCS-APIRequest': 'true',
+          'Accept': 'application/json',
+        },
+        timeout: askTimeout,
+      );
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw const DeliveryException(
+          'Nextcloud does not accept the app password of the code. Create a new one.',
+        );
+      }
+      var id = login.user;
+      if (response.statusCode == 200) {
+        try {
+          final json = jsonDecode(utf8.decode(response.bodyBytes));
+          final found = ((json as Map)['ocs'] as Map)['data']['id'];
+          if (found is String && found.isNotEmpty) {
+            id = found;
+          }
+        } on Object {
+          // The name the user signs in with is the user ID on most servers.
+        }
+      }
+      return {
+        'url': '${server}remote.php/dav/files/${Uri.encodeComponent(id)}/$nextcloudFolder',
+        'user': login.user,
+        'password': login.password,
+      };
+    });
+  }
 
   @override
   String placeOf(Destination destination) {
@@ -140,5 +202,40 @@ class WebDavKind extends DestinationKind {
         _ => throw refused(response),
       };
     });
+  }
+}
+
+/// What the QR code says that Nextcloud shows for an app password ("Show QR code for mobile
+/// apps"): `nc://login/user:<name>&password:<app password>&server:<address>`.
+class NextcloudLogin {
+  const NextcloudLogin({required this.user, required this.password, required this.server});
+
+  /// The name the user signs in with.
+  final String user;
+
+  /// The app password.
+  final String password;
+
+  /// The address of the server, with the directory Nextcloud is installed in.
+  final Uri server;
+
+  static final _link = RegExp(r'^nc://login/user:(.*)&password:(.*)&server:(.*)$', caseSensitive: false);
+
+  /// Reads a login link, `null` if [text] is none.
+  static NextcloudLogin? parse(String text) {
+    final match = _link.firstMatch(text.trim());
+    if (match == null) {
+      return null;
+    }
+    final server = Uri.tryParse(match.group(3)!.trim());
+    if (server == null || server.host.isEmpty || (server.scheme != 'https' && server.scheme != 'http')) {
+      return null;
+    }
+    final user = match.group(1)!;
+    final password = match.group(2)!;
+    if (user.isEmpty || password.isEmpty) {
+      return null;
+    }
+    return NextcloudLogin(user: user, password: password, server: server);
   }
 }

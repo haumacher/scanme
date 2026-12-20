@@ -14,7 +14,8 @@ import 'package:scanme/output/scan_files.dart';
 ///     dart run tool/send_to.dart webdav '{"url":"https://host/dav/Scans","user":"me","password":"…"}' scan.pdf
 ///
 /// The kinds are webdav, paperless, http, sftp and s3; the settings are those the application
-/// asks for. Without a file, the connection is tried only.
+/// asks for, or a connect link such as the login link of Nextcloud (`nc://login/…`). Without a
+/// file, the connection is tried only.
 Future<void> main(List<String> arguments) async {
   if (arguments.length < 2) {
     stderr.writeln('Usage: dart run tool/send_to.dart <kind> <settings as JSON> [file ...]');
@@ -26,11 +27,24 @@ Future<void> main(List<String> arguments) async {
     stderr.writeln('Unknown kind "${arguments[0]}". Known: ${kinds.map((kind) => kind.id).join(', ')}');
     exit(64);
   }
-  final settings = {
-    for (final field in kind.fields)
-      if (field.initial != null) field.key: field.initial!,
-    for (final entry in (jsonDecode(arguments[1]) as Map).entries) '${entry.key}': '${entry.value}',
-  };
+  final Map<String, String> settings;
+  try {
+    settings = {
+      for (final field in kind.fields)
+        if (field.initial != null) field.key: field.initial!,
+      // A connect link, such as the login link of Nextcloud, stands for the settings.
+      if (kind.isLink(arguments[1]))
+        ...await kind.settingsOfLink(arguments[1])
+      else
+        for (final entry in (jsonDecode(arguments[1]) as Map).entries) '${entry.key}': '${entry.value}',
+    };
+  } on DeliveryException catch (error) {
+    stderr.writeln(error.message);
+    exit(1);
+  }
+  if (kind.isLink(arguments[1])) {
+    stderr.writeln('The link leads to ${settings['url']}');
+  }
   final destination = Destination(id: 'tool', name: kind.label, kind: kind.id, settings: settings);
   final missing = kind.missing(destination);
   if (missing != null) {

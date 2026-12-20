@@ -154,6 +154,58 @@ void main() {
     });
   });
 
+  group('Nextcloud login link', () {
+    test('is read as Nextcloud writes it', () {
+      final login = NextcloudLogin.parse(
+        ' nc://login/user:me@example.com&password:aB3-x&Y-z9&server:https://cloud.example.com/nc ',
+      )!;
+      expect(
+        (login.user, login.password, '${login.server}'),
+        ('me@example.com', 'aB3-x&Y-z9', 'https://cloud.example.com/nc'),
+      );
+
+      expect(NextcloudLogin.parse('nc://login/user:me&password:&server:https://x'), isNull);
+      expect(NextcloudLogin.parse('nc://login/user:me&password:p&server:nowhere'), isNull);
+      expect(NextcloudLogin.parse('https://cloud.example.com/remote.php/dav'), isNull);
+      expect(const WebDavKind().isLink('nc://login/user:me&password:p&server:http://192.168.1.9'), isTrue);
+    });
+
+    test('leads to a folder under the user ID the server tells', () async {
+      late http.Request asked;
+      final kind = WebDavKind(
+        () => MockClient((request) async {
+          asked = request;
+          return http.Response('{"ocs":{"data":{"id":"Jo Doe"}}}', 200);
+        }),
+      );
+
+      final settings = await kind.settingsOfLink(
+        'nc://login/user:jo@example.com&password:pw&server:https://cloud.example.com/nc',
+      );
+
+      expect('${asked.url}', 'https://cloud.example.com/nc/ocs/v2.php/cloud/user?format=json');
+      expect(asked.headers['Authorization'], 'Basic ${base64.encode(utf8.encode('jo@example.com:pw'))}');
+      expect(asked.headers['OCS-APIRequest'], 'true');
+      expect(settings, {
+        'url': 'https://cloud.example.com/nc/remote.php/dav/files/Jo%20Doe/Scans',
+        'user': 'jo@example.com',
+        'password': 'pw',
+      });
+    });
+
+    test('takes the login name where the server tells no user ID, and fails on a wrong password', () async {
+      WebDavKind answering(int status) =>
+          WebDavKind(() => MockClient((_) async => http.Response('nothing', status)));
+      const link = 'nc://login/user:jo&password:pw&server:https://cloud.example.com';
+
+      expect(
+        (await answering(404).settingsOfLink(link))['url'],
+        'https://cloud.example.com/remote.php/dav/files/jo/Scans',
+      );
+      expect(() => answering(401).settingsOfLink(link), throwsA(isA<DeliveryException>()));
+    });
+  });
+
   group('Paperless-ngx', () {
     final archive = destination('paperless', {'url': 'paperless.example.com/'}, {'token': 'abc'});
 

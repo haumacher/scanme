@@ -6,6 +6,7 @@ import '../destination/destination_kinds.dart';
 import '../destination/folder_destination.dart';
 import '../output/scan_files.dart';
 import 'destination_icon.dart';
+import 'qr_scan_page.dart';
 
 /// Lets the user name a destination and enter what its kind asks for. Results in the
 /// [Destination] to keep.
@@ -49,6 +50,10 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
 
   final _shown = <String>{};
   bool _checking = false;
+  bool _linking = false;
+
+  /// How long the text of a field was at its last change, to tell pasting from typing.
+  final _lengths = <String, int>{};
   String? _checked;
   String? _problem;
 
@@ -108,6 +113,55 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
     } on PlatformException catch (error) {
       if (mounted) {
         setState(() => _problem = 'No folder could be chosen: ${error.message ?? error.code}');
+      }
+    }
+  }
+
+  /// Reads a connect link with the camera.
+  Future<void> _scanLink() async {
+    final link = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => QrScanPage(title: 'Scan QR code', help: _kind.linkHelp!, accepts: _kind.isLink),
+      ),
+    );
+    if (link != null) {
+      await _useLink(link);
+    }
+  }
+
+  /// Fills the settings in from a connect link.
+  Future<void> _useLink(String link) async {
+    setState(() {
+      _linking = true;
+      _checked = null;
+      _problem = null;
+    });
+    try {
+      final found = await _kind.settingsOfLink(link);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        for (final entry in found.entries) {
+          _texts[entry.key]?.text = entry.value;
+        }
+        _checked = 'The settings are filled in from the code. Change the folder if you like, then save.';
+      });
+    } on Object catch (error) {
+      if (mounted) {
+        setState(() {
+          // The link holds a password: it does not stay in a field that shows it.
+          for (final controller in _texts.values) {
+            if (_kind.isLink(controller.text)) {
+              controller.clear();
+            }
+          }
+          _problem = '$error';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _linking = false);
       }
     }
   }
@@ -186,6 +240,24 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
         final hidden = secret && !_shown.contains(field.key);
         return TextField(
           controller: _texts[field.key],
+          onChanged: secret || _kind.linkHelp == null
+              ? null
+              : (text) {
+                  // A connect link pasted into a field stands for all the settings. A link that
+                  // is being typed is not complete yet: that one counts when it is confirmed.
+                  final pasted = text.length - (_lengths[field.key] ?? 0) > 1;
+                  _lengths[field.key] = text.length;
+                  if (pasted && !_linking && _kind.isLink(text)) {
+                    _useLink(text);
+                  }
+                },
+          onSubmitted: secret || _kind.linkHelp == null
+              ? null
+              : (text) {
+                  if (!_linking && _kind.isLink(text)) {
+                    _useLink(text);
+                  }
+                },
           obscureText: hidden,
           autocorrect: false,
           enableSuggestions: false,
@@ -248,6 +320,38 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
             ),
             textCapitalization: TextCapitalization.sentences,
           ),
+          if (_kind.linkHelp != null) ...[
+            const SizedBox(height: 16),
+            Card.outlined(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_kind.linkHelp!),
+                    const SizedBox(height: 4),
+                    Text(
+                      canScanQrCodes
+                          ? 'Scan that code, or paste its text into the address below.'
+                          : 'Paste the text of that code into the address below.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    if (canScanQrCodes) ...[
+                      const SizedBox(height: 12),
+                      FilledButton.tonalIcon(
+                        onPressed: _linking ? null : _scanLink,
+                        icon: const Icon(Icons.qr_code_scanner),
+                        label: const Text('Scan QR code'),
+                      ),
+                    ],
+                    if (_linking)
+                      const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+                  ],
+                ),
+              ),
+            ),
+          ],
           for (final field in _kind.fields) ...[const SizedBox(height: 16), _field(field)],
           Padding(
             padding: const EdgeInsets.only(top: 20, bottom: 8),

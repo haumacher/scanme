@@ -168,6 +168,22 @@ abstract class DestinationKind {
   /// Whether [check] can tell something before the first scan is sent.
   bool get canCheck => false;
 
+  /// What a connect link of this kind is and where to get it, for the user. `null` if the kind
+  /// has no such links.
+  ///
+  /// A connect link holds the settings of a destination in one line of text, which a server
+  /// shows as QR code or to be copied.
+  String? get linkHelp => null;
+
+  /// Whether [text] is a connect link of this kind.
+  bool isLink(String text) => false;
+
+  /// The settings and secrets a connect link holds, by the keys of the [fields].
+  ///
+  /// Throws a [DeliveryException] if the link cannot be used.
+  Future<Map<String, String>> settingsOfLink(String link) =>
+      throw const DeliveryException('This kind of destination has no connect links.');
+
   /// Where the destination is, in a few words, for a list of destinations.
   String placeOf(Destination destination);
 
