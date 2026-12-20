@@ -19,20 +19,42 @@ server needs no access to the scanner.
 
 An address typed in by hand is asked for eSCL first and for WSD then.
 
-On iOS, searching for WSD scanners sends multicast datagrams, which needs the entitlement
-`com.apple.developer.networking.multicast` that Apple grants on request. Without it, type in the
-address of the scanner: asking a single device needs no multicast.
+A WSD scanner is searched for in two ways, because a question to the whole network is not always
+answered: with such a question (multicast), and by asking every printer or scanner that announces
+itself by mDNS directly. On iOS the first way needs the entitlement
+`com.apple.developer.networking.multicast` that Apple grants on request; the second does not.
+
+## Scanner profiles
+
+A scanner is set up as a profile: a name, the scanner, and how to scan with it (glass or feeder,
+color or gray, resolution, paper size). The same scanner can be set up several times, for example
+once in gray for letters and once in color for photos, and the profile to scan with is chosen
+from a menu.
+
+Three things can be done to a page after the scan:
+
+- **Straighten** turns a paper that lies askew on the glass upright, by up to 45 degrees. The
+  angle is found from the lines of the text and the edges of the sheet. It cannot tell top from
+  bottom: a paper lying upside down stays upside down.
+- **Trim to the paper** cuts the empty glass away, for a receipt that is smaller than the paper
+  size. What counts is everything that stands out from the lid of the scanner.
+- **Fill dark rims** paints what is left of a dark background along the edges in the color of
+  the paper beside it. That is meant for the camera, which does not cut a page out exactly.
+
+A page that came out lying on its side or upside down is turned with the buttons above it, in
+quarter turns. The turn is only noted and worked into the picture when the page is handed on, so
+that turning costs no quality.
 
 ## State
 
 - Finding scanners (mDNS, WS-Discovery, SANE) and typing in the address of a network scanner by hand.
-- Scanning from the glass plate or the document feeder and showing the pages.
+- Setting up profiles, scanning with the profile chosen and showing the pages.
 - Connecting to document applications that have a scan inbox (the TopLogic module `tl-scan-inbox`),
   several of them, one being the active one.
 - Sending the pages shown to the active application, to a place the application offers or wherever
   the application decides.
-- Scanning on request: while ScanMe is open, the active application knows the scanners of this
-  device and can ask one of them to scan. The pages go straight back to the person who asked.
+- Scanning on request: while ScanMe is open, the active application knows the scanners of the
+  profiles set up and can ask one of them to scan. The pages go straight back to the person who asked.
 - Not yet: opening ScanMe from a connect link on Linux and Windows, signing in with a redirect to a
   private URI scheme (see below), scanning for an application that is not the active one.
 
@@ -72,16 +94,21 @@ exists it stays in use.
 ## Layout
 
 - `lib/scan/scanner.dart` – what a scanner is, whatever way it is reached.
-- `lib/scan/scan_mode.dart` – color, gray or black and white.
+- `lib/scan/scan_options.dart` – how a page is to be scanned, whatever the scanner.
+- `lib/scan/scan_mode.dart` – the colors an application asks for: color, gray or black and white.
 - `lib/scan/scanner_features.dart` – how a scanner is named towards an application, and whether it
   has a feeder and scans both sides.
 - `lib/scan/sane_scanner.dart` – scanning through SANE.
 - `lib/scan/camera_scanner.dart` – scanning with the camera of a phone.
+- `lib/scan/trim.dart`, `lib/scan/edges.dart`, `lib/scan/page_processing.dart` – what is done to
+  a page after the scan.
 - `lib/escl/escl_client.dart` – the eSCL protocol, plain Dart.
 - `lib/escl/scanner_discovery.dart` – finding eSCL scanners in the local network.
 - `lib/wsd/wsd_client.dart` – the WSD-Scan protocol, plain Dart.
 - `lib/wsd/wsd_discovery.dart` – finding WSD scanners in the local network.
 - `lib/wsd/soap.dart` – the pieces of SOAP that WSD needs.
+- `lib/profile/` – the profiles and where they are kept.
+- `lib/ui/` – the user interface.
 - `lib/inbox/inbox_client.dart` – the scan inbox protocol, plain Dart: devices, submissions, jobs.
 - `lib/inbox/job_poller.dart` – fetching the jobs of an application as long as ScanMe is open.
 - `lib/inbox/oauth.dart` – signing in: discovery, client registration, PKCE, the loopback
@@ -96,8 +123,9 @@ exists it stays in use.
   scans in, does the scans the application asks for.
 - `lib/ui/connect_page.dart` – the connected applications, and connecting a further one.
 - `lib/ui/send_dialog.dart` – sending the pages: where to, how far, what became of them.
-- `lib/ui/inbox_widgets.dart` – what the scan page shows of all that.
-- `lib/main.dart` – the user interface.
+- `lib/ui/inbox_widgets.dart` – what the home page shows of all that.
+- `assets/icon/` – the logo. The launcher icons are generated from it with
+  `dart run flutter_launcher_icons`.
 
 ## Platforms
 

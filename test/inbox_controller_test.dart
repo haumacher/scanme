@@ -38,13 +38,11 @@ class _FakeScanner implements Scanner {
   String get kind => 'Fake';
 
   @override
-  Stream<Uint8List> scan(
-    ScanSource source, {
-    int resolution = 300,
-    ScanMode mode = ScanMode.color,
-    bool duplex = false,
-  }) async* {
-    asked.add('${source.name} $resolution ${mode.name} $duplex');
+  Map<String, Object?> toJson() => {'kind': 'fake', 'name': name};
+
+  @override
+  Stream<Uint8List> scan(ScanOptions options) async* {
+    asked.add('${options.source.name} ${options.resolution} ${options.color.name} ${options.duplex}');
     yield* Stream.fromIterable(pages);
     if (error != null) {
       throw error!;

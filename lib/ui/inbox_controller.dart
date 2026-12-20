@@ -12,6 +12,7 @@ import '../inbox/connection_store.dart';
 import '../inbox/inbox_client.dart';
 import '../inbox/job_poller.dart';
 import '../inbox/oauth.dart';
+import '../scan/scan_mode.dart';
 import '../scan/scanner.dart';
 import '../scan/scanner_features.dart';
 import '../storage/app_stores.dart';
@@ -118,6 +119,11 @@ class InboxController extends ChangeNotifier {
 
   /// Tells whether the person is scanning by hand right now. A job is refused then.
   bool Function()? isBusy;
+
+  /// Scans for an application with a scanner as the options say. Without it the scanner is asked
+  /// as it is; the home page fills in what the profile of the scanner knows, the paper size and
+  /// what is done to a page after the scan.
+  Stream<Uint8List> Function(Scanner scanner, ScanOptions options)? scanWith;
 
   /// Whether the stored connections have been read.
   bool get ready => _store != null;
@@ -623,8 +629,14 @@ class InboxController extends ChangeNotifier {
 
       final scanned = Completer<void>();
       _jobScanned = scanned;
-      _jobScan = scanner
-          .scan(job.source, resolution: job.resolution, mode: job.mode, duplex: duplex)
+      final options = ScanOptions(
+        source: job.source,
+        resolution: job.resolution,
+        // Black and white is not scanned: gray is the nearest to it.
+        color: job.mode == ScanMode.color ? ScanColor.color : ScanColor.gray,
+        duplex: duplex,
+      );
+      _jobScan = (scanWith?.call(scanner, options) ?? scanner.scan(options))
           .listen(
             (page) {
               pages.add(page);

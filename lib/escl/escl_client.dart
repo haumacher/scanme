@@ -4,19 +4,9 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
-/// Where the scanner takes the paper from.
-enum ScanSource {
-  /// The glass plate: one page per scan.
-  platen('Platen'),
+import '../scan/scan_options.dart';
 
-  /// The document feeder: all pages lying in it.
-  feeder('Feeder');
-
-  const ScanSource(this.esclName);
-
-  /// The name of the source in a scan request.
-  final String esclName;
-}
+export '../scan/scan_options.dart' show ScanSource;
 
 /// What a scanner can do, as it reports it itself.
 class ScannerCapabilities {
@@ -174,7 +164,7 @@ class ScanSettings {
             );
           },
         );
-        builder.element('pwg:InputSource', nest: source.esclName);
+        builder.element('pwg:InputSource', nest: source == ScanSource.feeder ? 'Feeder' : 'Platen');
         builder.element('scan:ColorMode', nest: colorMode);
         builder.element('scan:XResolution', nest: resolution);
         builder.element('scan:YResolution', nest: resolution);

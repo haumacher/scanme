@@ -21,16 +21,14 @@ class CameraScanner implements Scanner {
   @override
   String get kind => 'this device';
 
+  @override
+  Map<String, Object?> toJson() => {'kind': 'camera'};
+
   /// The pages the user has taken, none if the user has left the camera without a page.
   ///
-  /// [source], [resolution], [mode] and [duplex] have no meaning for a camera.
+  /// The [options] have no meaning for a camera.
   @override
-  Stream<Uint8List> scan(
-    ScanSource source, {
-    int resolution = 300,
-    ScanMode mode = ScanMode.color,
-    bool duplex = false,
-  }) async* {
+  Stream<Uint8List> scan(ScanOptions options) async* {
     final result = await CunningDocumentScanner.scanDocuments(
       scannerSource: ScannerSource.cameraAndGallery,
       iosScannerOptions: IosScannerOptions(imageFormat: IosImageFormat.jpg, jpgCompressionQuality: 0.8),

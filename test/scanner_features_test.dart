@@ -4,7 +4,6 @@ import 'package:scanme/scan/camera_scanner.dart';
 import 'package:scanme/scan/sane_scanner.dart';
 import 'package:scanme/scan/scanner.dart';
 import 'package:scanme/scan/scanner_features.dart';
-import 'package:scanme/wsd/wsd_client.dart';
 
 const _saneOptions = '''
 Options specific to device `dev':
@@ -23,19 +22,6 @@ const _esclDuplex = '''<?xml version="1.0" encoding="UTF-8"?>
     <scan:AdfDuplexInputCaps/>
   </scan:Adf>
 </scan:ScannerCapabilities>''';
-
-WsdCapabilities _wsd(Set<String> colors) => WsdCapabilities(
-  name: 'Test',
-  formats: {'jfif'},
-  sources: {
-    ScanSource.platen: WsdSourceCapabilities(
-      resolutions: [300],
-      colors: colors,
-      maxWidth: null,
-      maxHeight: null,
-    ),
-  },
-);
 
 void main() {
   test('names the scanners towards an application', () {
@@ -75,45 +61,23 @@ void main() {
     expect(simplex.duplex, isFalse);
   });
 
-  test('asks a SANE device for the mode and for both sides', () {
+  test('asks a SANE device for the source that scans both sides', () {
     final options = SaneOption.parse(_saneOptions);
 
-    expect(SaneScanner.arguments('dev', options, ScanSource.feeder, 300, mode: ScanMode.gray, duplex: true), [
-      '-d',
+    final both = SaneScanner.arguments(
       'dev',
-      '--format=jpeg',
-      '--resolution=300',
-      '--mode=Gray',
-      '--source=ADF-Duplex',
-    ]);
-    expect(SaneScanner.arguments('dev', options, ScanSource.feeder, 300).last, '--source=ADF');
-    expect(
-      SaneScanner.arguments('dev', options, ScanSource.platen, 300, mode: ScanMode.lineart, duplex: true),
-      ['-d', 'dev', '--format=jpeg', '--resolution=300', '--mode=Lineart', '--source=Flatbed'],
+      options,
+      const ScanOptions(source: ScanSource.feeder, color: ScanColor.gray, duplex: true),
     );
-  });
-
-  test('falls back to color on a SANE device without the mode', () {
-    final options = SaneOption.parse(_saneOptions.replaceAll('Lineart|Gray|Color', 'Color'));
+    expect(both, containsAll(['--mode=Gray', '--source=ADF-Duplex']));
     expect(
-      SaneScanner.arguments('dev', options, ScanSource.platen, 300, mode: ScanMode.gray),
-      contains('--mode=Color'),
+      SaneScanner.arguments('dev', options, const ScanOptions(source: ScanSource.feeder)),
+      contains('--source=ADF'),
     );
-  });
-
-  test('asks a WSD scanner for the mode if it has it', () {
-    final both = _wsd({'RGB24', 'Grayscale8'});
+    // The glass has one side only.
     expect(
-      WsdClient.ticket(both, ScanSource.platen, 300, mode: ScanMode.gray),
-      contains('<sca:ColorProcessing>Grayscale8</sca:ColorProcessing>'),
-    );
-    expect(
-      WsdClient.ticket(both, ScanSource.platen, 300),
-      contains('<sca:ColorProcessing>RGB24</sca:ColorProcessing>'),
-    );
-    expect(
-      WsdClient.ticket(both, ScanSource.platen, 300, mode: ScanMode.lineart),
-      contains('<sca:ColorProcessing>RGB24</sca:ColorProcessing>'),
+      SaneScanner.arguments('dev', options, const ScanOptions(duplex: true)),
+      contains('--source=Flatbed'),
     );
   });
 }

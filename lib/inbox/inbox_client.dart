@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-import '../escl/escl_client.dart' show ScanSource;
+import '../scan/scan_options.dart' show ScanSource;
 import '../scan/scan_mode.dart';
 
 /// Where a client gets the token from that it shows the application.

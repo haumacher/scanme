@@ -20,7 +20,7 @@ Future<void> main(List<String> arguments) async {
     scanner = WsdScanner(found.first.name, found.first.serviceUri);
   }
   stdout.writeln('Scanning with ${scanner.name} (${scanner.kind})');
-  final page = await scanner.scan(ScanSource.platen, resolution: 100).first;
+  final page = await scanner.scan(const ScanOptions(resolution: 100)).first;
   await File(arguments.first).writeAsBytes(page);
   stdout.writeln('${page.length} bytes written to ${arguments.first}');
 }

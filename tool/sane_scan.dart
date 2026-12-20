@@ -12,7 +12,7 @@ Future<void> main(List<String> arguments) async {
   if (scanners.isEmpty || arguments.isEmpty) {
     return;
   }
-  final page = await scanners.first.scan(ScanSource.platen, resolution: 100).first;
+  final page = await scanners.first.scan(const ScanOptions(resolution: 100)).first;
   await File(arguments.first).writeAsBytes(page);
   stdout.writeln('${page.length} bytes written to ${arguments.first}');
 }

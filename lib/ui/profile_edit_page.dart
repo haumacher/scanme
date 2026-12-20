@@ -1,0 +1,212 @@
+import 'package:flutter/material.dart';
+
+import '../profile/scan_profile.dart';
+import '../scan/scanner.dart';
+import 'scanner_icon.dart';
+import 'scanner_search_page.dart';
+
+/// Lets the user name a profile and say how to scan with it. Results in the [ScanProfile] to keep.
+class ProfileEditPage extends StatefulWidget {
+  const ProfileEditPage({super.key, required this.profile, this.isNew = false});
+
+  final ScanProfile profile;
+
+  /// Whether the profile is being set up for the first time.
+  final bool isNew;
+
+  @override
+  State<ProfileEditPage> createState() => _ProfileEditPageState();
+}
+
+class _ProfileEditPageState extends State<ProfileEditPage> {
+  late final _name = TextEditingController(text: widget.profile.name);
+  late Scanner _scanner = widget.profile.scanner;
+  late ScanSource _source = widget.profile.options.source;
+  late ScanColor _color = widget.profile.options.color;
+  late int _resolution = widget.profile.options.resolution;
+  late PaperSize? _paper = widget.profile.options.paper;
+  late bool _trim = widget.profile.trim;
+  late bool _straighten = widget.profile.straighten;
+  late bool _cleanEdges = widget.profile.cleanEdges;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  ScanProfile get _edited => widget.profile.copyWith(
+    name: _name.text.trim().isEmpty ? _scanner.name : _name.text.trim(),
+    scanner: _scanner,
+    options: ScanOptions(source: _source, resolution: _resolution, color: _color, paper: _paper),
+    trim: _trim,
+    straighten: _straighten,
+    cleanEdges: _cleanEdges,
+  );
+
+  Future<void> _changeScanner() async {
+    final scanner = await Navigator.of(context)
+        .push<Scanner>(MaterialPageRoute(builder: (_) => const ScannerSearchPage()));
+    if (scanner != null) {
+      setState(() => _scanner = scanner);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hasOptions = _edited.hasOptions;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.isNew ? 'Set up scanner' : 'Scanner settings'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton(
+              onPressed: () => Navigator.of(context).pop(_edited),
+              child: const Text('Save'),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        // Clear of the navigation bar of the system.
+        padding: const EdgeInsets.all(16) + EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+        children: [
+          TextField(
+            controller: _name,
+            decoration: const InputDecoration(
+              labelText: 'Name',
+              helperText: 'For example "Letters, gray" or "Photos"',
+              border: OutlineInputBorder(),
+            ),
+            textCapitalization: TextCapitalization.sentences,
+          ),
+          const SizedBox(height: 16),
+          Card.outlined(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: Icon(scannerIcon(_scanner)),
+              title: Text(_scanner.name),
+              subtitle: Text(scannerPlace(_scanner)),
+              trailing: TextButton(onPressed: _changeScanner, child: const Text('Change')),
+            ),
+          ),
+          if (!hasOptions)
+            Padding(
+              padding: const EdgeInsets.only(top: 16, bottom: 8),
+              child: Text(
+                'The camera finds the edges of the paper and straightens the picture itself. '
+                'A dark table under a white paper makes that easy for it.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          if (hasOptions) ...[
+            const _Label('Paper comes from'),
+            SegmentedButton<ScanSource>(
+              segments: const [
+                ButtonSegment(
+                  value: ScanSource.platen,
+                  icon: Icon(Icons.crop_portrait),
+                  label: Text('Glass'),
+                ),
+                ButtonSegment(
+                  value: ScanSource.feeder,
+                  icon: Icon(Icons.layers_outlined),
+                  label: Text('Feeder'),
+                ),
+              ],
+              selected: {_source},
+              onSelectionChanged: (value) => setState(() => _source = value.single),
+            ),
+            const _Label('Color'),
+            SegmentedButton<ScanColor>(
+              segments: const [
+                ButtonSegment(
+                  value: ScanColor.color,
+                  icon: Icon(Icons.palette_outlined),
+                  label: Text('Color'),
+                ),
+                ButtonSegment(value: ScanColor.gray, icon: Icon(Icons.filter_b_and_w), label: Text('Gray')),
+              ],
+              selected: {_color},
+              onSelectionChanged: (value) => setState(() => _color = value.single),
+            ),
+            const _Label('Resolution'),
+            SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: [
+                for (final dpi in ScanOptions.resolutions) ButtonSegment(value: dpi, label: Text('$dpi')),
+              ],
+              selected: {_resolution},
+              onSelectionChanged: (value) => setState(() => _resolution = value.single),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Dots per inch. 300 is right for documents; the scanner takes the nearest it can do.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            const _Label('Paper size'),
+            DropdownMenu<PaperSize?>(
+              initialSelection: _paper,
+              expandedInsets: EdgeInsets.zero,
+              dropdownMenuEntries: [
+                for (final size in PaperSize.all)
+                  DropdownMenuEntry(
+                    value: size,
+                    label: '${size.name}  (${_mm(size.widthMm)} × ${_mm(size.heightMm)} mm)',
+                  ),
+                const DropdownMenuEntry(value: null, label: 'Whole glass'),
+              ],
+              onSelected: (value) => setState(() => _paper = value),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Straighten'),
+              subtitle: const Text(
+                'Turns a paper that lies askew on the glass upright. It cannot tell top from bottom.',
+              ),
+              value: _straighten,
+              onChanged: (value) => setState(() => _straighten = value),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Trim to the paper'),
+              subtitle: const Text(
+                'Cuts the empty glass away, for a receipt or a card that is smaller than the paper size.',
+              ),
+              value: _trim,
+              onChanged: (value) => setState(() => _trim = value),
+            ),
+          ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Fill dark rims'),
+            subtitle: const Text(
+              'Paints what is left of a dark background along the edges in the color of the paper.',
+            ),
+            value: _cleanEdges,
+            onChanged: (value) => setState(() => _cleanEdges = value),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _mm(double value) => value == value.roundToDouble() ? '${value.round()}' : '$value';
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 20, bottom: 8),
+    child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+  );
+}

@@ -4,8 +4,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
-import '../escl/escl_client.dart' show ScanSource;
-import '../scan/scan_mode.dart';
+import '../scan/scan_options.dart';
 import 'soap.dart';
 
 /// What one source of a WSD scanner can do.
@@ -164,15 +163,10 @@ class WsdClient {
     return WsdCapabilities.parse(answer.message);
   }
 
-  /// The ticket that describes a scan of an A4 page, cut down to what the scanner can take.
-  ///
-  /// The [mode] is taken if the scanner offers it, color otherwise.
-  static String ticket(
-    WsdCapabilities capabilities,
-    ScanSource source,
-    int resolution, {
-    ScanMode mode = ScanMode.color,
-  }) {
+  /// The ticket that describes a scan as [options] ask for, cut down to what the scanner can take.
+  static String ticket(WsdCapabilities capabilities, ScanOptions options) {
+    final source = options.source;
+    final resolution = options.resolution;
     final format = capabilities.jpegFormat;
     if (format == null) {
       throw WsdException('The scanner delivers no JPEG pictures');
@@ -184,15 +178,20 @@ class WsdClient {
       );
     }
 
-    final width = _atMost(a4Width, limits.maxWidth);
-    final height = _atMost(a4Height, limits.maxHeight);
+    final paper = options.paper;
+    final width = paper == null
+        ? limits.maxWidth ?? a4Width
+        : _atMost(_units(paper.widthMm), limits.maxWidth);
+    final height = paper == null
+        ? limits.maxHeight ?? a4Height
+        : _atMost(_units(paper.heightMm), limits.maxHeight);
     final dpi = limits.resolutions.isEmpty
         ? resolution
         : limits.resolutions.reduce((a, b) => (a - resolution).abs() <= (b - resolution).abs() ? a : b);
-    // WSD names the color modes as eSCL does.
-    final color = limits.colors.contains(mode.esclName)
-        ? mode.esclName
-        : limits.colors.isEmpty || limits.colors.contains('RGB24')
+    final wanted = options.color == ScanColor.gray ? 'Grayscale8' : 'RGB24';
+    final color = limits.colors.isEmpty || limits.colors.contains(wanted)
+        ? wanted
+        : limits.colors.contains('RGB24')
         ? 'RGB24'
         : limits.colors.first;
 
@@ -223,14 +222,18 @@ class WsdClient {
         '</sca:ScanTicket>';
   }
 
+  /// Millimeters in 1/1000 inch.
+  static int _units(double mm) => (mm / 25.4 * 1000).round();
+
   static int _atMost(int wanted, int? limit) => limit != null && limit < wanted ? limit : wanted;
 
   /// Scans and delivers one JPEG picture per page.
   ///
   /// From the glass plate that is one page, from the feeder all pages lying in it. Cancelling the
   /// subscription cancels the scan.
-  Stream<Uint8List> scan(ScanSource source, {int resolution = 300, ScanMode mode = ScanMode.color}) async* {
-    final ticket = WsdClient.ticket(await capabilities(), source, resolution, mode: mode);
+  Stream<Uint8List> scan(ScanOptions options) async* {
+    final source = options.source;
+    final ticket = WsdClient.ticket(await capabilities(), options);
     final created = await _call(
       'CreateScanJob',
       '<sca:CreateScanJobRequest>$ticket</sca:CreateScanJobRequest>',
