@@ -32,6 +32,39 @@ String defaultScanName([DateTime? time]) {
   return 'Scan_${now.year}-${two(now.month)}-${two(now.day)}_${two(now.hour)}${two(now.minute)}${two(now.second)}';
 }
 
+/// The pattern scans are named after if the user sets no other: the date and the time.
+const defaultNamePattern = 'Scan_{date}_{time}';
+
+/// What may stand in a name pattern, and what it stands for.
+const namePlaceholders = {
+  '{date}': 'the date, 2026-12-20',
+  '{time}': 'the time, 140307',
+  '{year}': 'the year',
+  '{month}': 'the month',
+  '{day}': 'the day',
+  '{profile}': 'the name of the scanner profile',
+};
+
+/// The name of a scan after a [pattern], without the ending of the file.
+///
+/// `{date}` becomes the date (2026-12-20), `{time}` the time (140307), `{year}`, `{month}` and
+/// `{day}` the parts of the date, `{profile}` the name of the scanner profile scanned with. An
+/// empty pattern counts as [defaultNamePattern].
+String scanName(String pattern, {DateTime? time, String profile = ''}) {
+  final now = time ?? DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final values = {
+    '{date}': '${now.year}-${two(now.month)}-${two(now.day)}',
+    '{time}': '${two(now.hour)}${two(now.minute)}${two(now.second)}',
+    '{year}': '${now.year}',
+    '{month}': two(now.month),
+    '{day}': two(now.day),
+    '{profile}': profile,
+  };
+  final text = pattern.trim().isEmpty ? defaultNamePattern : pattern.trim();
+  return text.replaceAllMapped(RegExp(r'\{[a-z]+\}'), (match) => values[match[0]] ?? match[0]!);
+}
+
 /// [name] as the name of a file that every file system and every server takes: without the
 /// characters that separate directories or mean something to Windows, and not empty.
 String safeFileName(String name) {

@@ -16,22 +16,33 @@ Future<String?> deliverPages(
   BuildContext context,
   DestinationStore store,
   Destination destination,
-  List<ScannedPage> pages,
-) => showDialog<String>(
+  List<ScannedPage> pages, {
+  String profile = '',
+}) => showDialog<String>(
   context: context,
   barrierDismissible: false,
-  builder: (_) => DeliverDialog(store: store, destination: destination, pages: List.of(pages)),
+  builder: (_) =>
+      DeliverDialog(store: store, destination: destination, pages: List.of(pages), profile: profile),
 );
 
 /// Asks for the name of a scan, sends it to a destination and says what became of it.
 ///
 /// Closes with the line that says where the scan is, or with `null` if nothing was sent.
 class DeliverDialog extends StatefulWidget {
-  const DeliverDialog({super.key, required this.store, required this.destination, required this.pages});
+  const DeliverDialog({
+    super.key,
+    required this.store,
+    required this.destination,
+    required this.pages,
+    this.profile = '',
+  });
 
   final DestinationStore store;
   final Destination destination;
   final List<ScannedPage> pages;
+
+  /// The name of the scanner profile the pages were scanned with, for the name of the scan.
+  final String profile;
 
   @override
   State<DeliverDialog> createState() => _DeliverDialogState();
@@ -39,7 +50,12 @@ class DeliverDialog extends StatefulWidget {
 
 class _DeliverDialogState extends State<DeliverDialog> {
   final _created = DateTime.now();
-  late final _name = TextEditingController(text: defaultScanName(_created));
+  late final _proposed = scanName(widget.destination.namePattern, time: _created, profile: widget.profile);
+  late final _name = TextEditingController(text: _proposed);
+
+  /// Whether the scan is sent under the name of the pattern without the user being asked. The
+  /// dialog then only shows how far the sending is, and closes when the scan has arrived.
+  bool get _unasked => !widget.destination.askName;
 
   bool _sending = false;
   int _sent = 0;
@@ -52,6 +68,10 @@ class _DeliverDialogState extends State<DeliverDialog> {
     super.initState();
     // Typing replaces the name made up from the time.
     _name.selection = TextSelection(baseOffset: 0, extentOffset: _name.text.length);
+    if (_unasked) {
+      _sending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _send());
+    }
   }
 
   @override
@@ -81,7 +101,7 @@ class _DeliverDialogState extends State<DeliverDialog> {
     });
     try {
       final pages = [for (final page in widget.pages) PdfPage(await page.rendered(), dpi: page.dpi)];
-      final name = _name.text.trim().isEmpty ? defaultScanName(_created) : _name.text;
+      final name = _name.text.trim().isEmpty ? _proposed : _name.text;
       final files = scanFiles(pages, destination.format, name, created: _created);
       if (mounted) {
         setState(() => _files = files.length);
@@ -97,6 +117,11 @@ class _DeliverDialogState extends State<DeliverDialog> {
         remember: (key, value) => widget.store.remember(destination.id, key, value),
       );
       if (mounted) {
+        if (_unasked) {
+          // Nothing is left to say that the line on the page below does not say.
+          Navigator.pop(context, done);
+          return;
+        }
         setState(() => _done = done);
       }
     } on Object catch (error, stack) {

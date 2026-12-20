@@ -48,6 +48,9 @@ class ScanProfile {
 
   /// Where the scans of this profile are sent: the identifier of a destination,
   /// [toApplication], or `null` to ask every time.
+  ///
+  /// A scan of a profile that names a place goes there as soon as it is done. With `null` the
+  /// user looks at the pages, turns them if need be, and sends them with Send.
   final String? destination;
 
   /// Whether the settings mean something for the scanner. A camera frames the paper itself.

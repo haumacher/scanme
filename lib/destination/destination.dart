@@ -10,6 +10,8 @@ class Destination {
     required this.name,
     required this.kind,
     this.format = OutputFormat.pdf,
+    this.namePattern = defaultNamePattern,
+    this.askName = false,
     this.settings = const {},
     this.secrets = const {},
   });
@@ -27,6 +29,13 @@ class Destination {
   /// As what a scan is sent there.
   final OutputFormat format;
 
+  /// What a scan sent there is called, see [scanName]. The ending of the file is added.
+  final String namePattern;
+
+  /// Whether the user is asked for the name of every scan, the one after [namePattern] being
+  /// proposed. Otherwise that name is taken as it is.
+  final bool askName;
+
   final Map<String, String> settings;
 
   final Map<String, String> secrets;
@@ -38,6 +47,8 @@ class Destination {
     String? id,
     String? name,
     OutputFormat? format,
+    String? namePattern,
+    bool? askName,
     Map<String, String>? settings,
     Map<String, String>? secrets,
   }) => Destination(
@@ -45,6 +56,8 @@ class Destination {
     name: name ?? this.name,
     kind: kind,
     format: format ?? this.format,
+    namePattern: namePattern ?? this.namePattern,
+    askName: askName ?? this.askName,
     settings: settings ?? this.settings,
     secrets: secrets ?? this.secrets,
   );
@@ -58,6 +71,8 @@ class Destination {
     'name': name,
     'kind': kind,
     'format': format.name,
+    'namePattern': namePattern,
+    'askName': askName,
     'settings': settings,
   };
 
@@ -67,6 +82,8 @@ class Destination {
         name: json['name'] as String,
         kind: json['kind'] as String,
         format: OutputFormat.named(json['format'] as String?),
+        namePattern: json['namePattern'] as String? ?? defaultNamePattern,
+        askName: json['askName'] as bool? ?? false,
         settings: {
           for (final entry in (json['settings'] as Map? ?? const {}).entries)
             '${entry.key}': '${entry.value}',

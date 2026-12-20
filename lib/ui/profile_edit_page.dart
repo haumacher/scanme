@@ -213,7 +213,11 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                 isExpanded: true,
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
-                  helperText: 'With a fixed place, Send goes there without asking.',
+                  helperText:
+                      'With a fixed place, a scan goes there as soon as it is done. '
+                      'With "Ask every time" the question comes after the scan and can be put off to look at '
+                      'the pages or turn them.',
+                  helperMaxLines: 4,
                 ),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('Ask every time')),

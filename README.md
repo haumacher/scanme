@@ -61,9 +61,19 @@ that turning costs no quality.
 ## Destinations
 
 Besides a document application, a scan can be sent to a destination: a place set up once under a
-name. "Send" offers the application connected and the destinations; a scanner profile can name
-one of them, and Send then goes there without asking. Before sending, the scan gets a name, made
-up from the time if none is typed (`Scan_2026-12-20_140307`).
+name.
+
+A scanner profile says where its scans go. With a fixed place, a scan goes there as soon as it is
+done, without anything being pressed; if that fails, the pages stay and Send tries again. With
+"Ask every time" the question where to comes up when the scan is done, offering the application
+connected and the destinations; it can be put off to look at the pages and turn them, and Send
+asks again. Pages that were not sent are gone with the next scan.
+
+A destination says how a scan sent there is called: a pattern that may hold `{date}`
+(2026-12-20), `{time}` (140307), `{year}`, `{month}`, `{day}` and `{profile}`, the name of the
+scanner profile. The pattern is `Scan_{date}_{time}` unless set otherwise, and the ending of the
+file is added. The name is taken as it is; a destination can instead ask for it every time, the
+name of the pattern being proposed.
 
 A destination takes a scan as one PDF with all pages, or as one JPEG picture per page. The PDF
 holds the pictures as scanned, without compressing them a second time, and its pages are as large

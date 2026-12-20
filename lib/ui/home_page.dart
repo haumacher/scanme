@@ -140,9 +140,97 @@ class _HomePageState extends State<HomePage> {
     if (store == null) {
       return;
     }
-    final sent = await deliverPages(context, store, destination, _pages);
+    final sent = await deliverPages(
+      context,
+      store,
+      destination,
+      _pages,
+      profile: widget.store.selected?.name ?? '',
+    );
     if (sent != null && mounted) {
       setState(() => _handedIn = sent);
+    }
+  }
+
+  /// Sends the pages of a scan that is done to the place its profile names, if that place is
+  /// still there.
+  ///
+  /// A profile that names no place, or one that is gone, has the user asked where to.
+  void _sendAtOnce(ScanProfile profile) {
+    if (profile.destination == ScanProfile.toApplication && _inbox.active != null) {
+      _send();
+      return;
+    }
+    final destination = _destinations?.byId(profile.destination);
+    if (destination != null && (destinationKind(destination.kind)?.supported ?? false)) {
+      _sendTo(destination);
+      return;
+    }
+    _askWhereTo();
+  }
+
+  /// The destinations that can be used on this device.
+  List<Destination> get _usableDestinations => [
+    for (final destination in _destinations?.destinations ?? const <Destination>[])
+      if (destinationKind(destination.kind)?.supported ?? false) destination,
+  ];
+
+  /// Asks where the pages shown are to go, and sends them there. Closing the question leaves
+  /// the pages to be looked at and turned; Send asks again.
+  Future<void> _askWhereTo() async {
+    final application = _inbox.active?.application;
+    final destinations = _usableDestinations;
+    if (application == null && destinations.isEmpty) {
+      // Nothing to choose from: Send leads to setting a place up.
+      return;
+    }
+    final chosen = await showModalBottomSheet<Object>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Send the scan to', style: Theme.of(context).textTheme.titleMedium),
+            ),
+            if (application != null)
+              ListTile(
+                leading: const Icon(Icons.cloud_done_outlined),
+                title: Text(application.isEmpty ? 'The application connected' : application),
+                onTap: () => Navigator.pop(context, ScanProfile.toApplication),
+              ),
+            for (final destination in destinations)
+              ListTile(
+                leading: Icon(destinationIcon(destination.kind)),
+                title: Text(destination.name),
+                subtitle: Text(
+                  describeDestination(destination),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () => Navigator.pop(context, destination),
+              ),
+            const Divider(height: 8),
+            ListTile(
+              leading: const Icon(Icons.visibility_outlined),
+              title: const Text('Look at the pages first'),
+              subtitle: const Text('Send asks again.'),
+              onTap: () => Navigator.pop(context),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    if (chosen is Destination) {
+      await _sendTo(chosen);
+    } else if (chosen == ScanProfile.toApplication) {
+      await _send();
     }
   }
 
@@ -172,6 +260,9 @@ class _HomePageState extends State<HomePage> {
           _scan = null;
           _error = error?.toString();
         });
+        if (error == null && _pages.isNotEmpty) {
+          _sendAtOnce(profile);
+        }
       }
     }
 

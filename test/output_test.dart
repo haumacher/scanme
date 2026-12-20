@@ -105,6 +105,17 @@ void main() {
       expect(defaultScanName(DateTime(2026, 12, 20, 14, 3, 7)), 'Scan_2026-12-20_140307');
     });
 
+    test('names a scan after a pattern', () {
+      final time = DateTime(2026, 3, 9, 8, 5, 1);
+      expect(scanName(defaultNamePattern, time: time), 'Scan_2026-03-09_080501');
+      expect(scanName('  ', time: time), 'Scan_2026-03-09_080501');
+      expect(
+        scanName('{year}/{month}-{day} {profile} {other}', time: time, profile: 'Receipts'),
+        '2026/03-09 Receipts {other}',
+      );
+      expect(safeFileName(scanName('{profile}_{date}', time: time, profile: 'A/B')), 'A_B_2026-03-09');
+    });
+
     test('makes one PDF of all pages', () {
       final files = scanFiles(pages, OutputFormat.pdf, 'Receipt');
       expect(files.map((f) => (f.name, f.mimeType)), [('Receipt.pdf', 'application/pdf')]);

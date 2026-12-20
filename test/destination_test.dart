@@ -445,6 +445,21 @@ void main() {
       expect(again.destinations, isEmpty);
     });
 
+    test('keeps how scans are named, and reads what an older version kept', () {
+      final kept = Destination.fromJson(
+        destination('webdav', {}).copyWith(namePattern: '{profile}_{date}', askName: true).toJson(),
+      );
+      expect((kept.namePattern, kept.askName), ('{profile}_{date}', true));
+
+      final old = Destination.fromJson({
+        'id': 'a',
+        'name': 'Old',
+        'kind': 'webdav',
+        'settings': <String, String>{},
+      });
+      expect((old.namePattern, old.askName), ('Scan_{date}_{time}', false));
+    });
+
     test('sets the share dialog up on the first run only', () async {
       final settings = MemoryStore();
       final store = DestinationStore(settings, MemoryStore());

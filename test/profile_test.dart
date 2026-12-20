@@ -32,6 +32,22 @@ void main() {
     expect(read.last.summary, 'Glass · Color · 300 dpi · A4 · straightened');
   });
 
+  test('keeps where the scans of a profile go', () {
+    final profile = ScanProfile(
+      id: 'a',
+      name: 'Receipts',
+      scanner: WsdScanner('Epson', Uri.parse('http://h/x')),
+    );
+    final bound = profile.copyWith(destination: () => 'd1');
+
+    expect(ProfileStore.decode(ProfileStore.encode([profile, bound])).map((p) => p.destination), [
+      null,
+      'd1',
+    ]);
+    expect(bound.copyWith(name: 'Other').destination, 'd1');
+    expect(bound.copyWith(destination: () => null).destination, isNull);
+  });
+
   test('leaves out a profile whose scanner is unknown', () {
     final read = ProfileStore.decode(
       '[{"id":"a","name":"X","scanner":{"kind":"telepathy"},"options":{},"trim":false}, 7]',

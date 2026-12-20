@@ -40,6 +40,8 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
   late String _folder = widget.destination['folder'];
   late String _folderLabel = widget.destination['folderLabel'];
   late OutputFormat _format = widget.destination.format;
+  late final _pattern = TextEditingController(text: widget.destination.namePattern);
+  late bool _askName = widget.destination.askName;
 
   /// What a delivery or a check has found out and wants kept, such as the key of a server.
   late final _remembered = <String, String>{
@@ -60,6 +62,7 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
   @override
   void dispose() {
     _name.dispose();
+    _pattern.dispose();
     for (final controller in _texts.values) {
       controller.dispose();
     }
@@ -90,7 +93,13 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
           }
       }
     }
-    final draft = widget.destination.copyWith(settings: settings, secrets: secrets, format: _format);
+    final draft = widget.destination.copyWith(
+      settings: settings,
+      secrets: secrets,
+      format: _format,
+      namePattern: _pattern.text.trim().isEmpty ? defaultNamePattern : _pattern.text.trim(),
+      askName: _askName,
+    );
     final name = _name.text.trim();
     return draft.copyWith(name: name.isEmpty ? _defaultName(draft) : name);
   }
@@ -372,6 +381,34 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
             ],
             selected: {_format},
             onSelectionChanged: (value) => setState(() => _format = value.single),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 20, bottom: 8),
+            child: Text('Name of a scan', style: theme.textTheme.titleSmall),
+          ),
+          TextField(
+            controller: _pattern,
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: defaultNamePattern,
+              helperText:
+                  'Becomes ${safeFileName(scanName(_pattern.text, profile: 'Profile'))}'
+                  '${_format == OutputFormat.pdf ? '.pdf' : '.jpg'}\n'
+                  'May hold ${namePlaceholders.keys.join(', ')}. The ending is added.',
+              helperMaxLines: 4,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Ask for the name every time'),
+            subtitle: const Text(
+              'Shows the name before sending, to be changed. Otherwise it is taken as it is.',
+            ),
+            value: _askName,
+            onChanged: (value) => setState(() => _askName = value),
           ),
           if (_kind.canCheck) ...[
             const SizedBox(height: 20),
