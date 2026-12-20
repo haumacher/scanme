@@ -124,7 +124,10 @@ class _ScanPageState extends State<ScanPage> {
       _pages.clear();
     });
 
-    void done([Object? error]) {
+    void done([Object? error, StackTrace? stack]) {
+      if (error != null) {
+        debugPrint('Scan failed: $error\n$stack');
+      }
       if (mounted) {
         setState(() {
           _scan = null;
@@ -138,7 +141,7 @@ class _ScanPageState extends State<ScanPage> {
           .scan(_source)
           .listen(
             (page) => setState(() => _pages.add(page)),
-            onError: (Object error) => done(error),
+            onError: (Object error, StackTrace stack) => done(error, stack),
             onDone: done,
             cancelOnError: true,
           );
@@ -172,6 +175,7 @@ class _ScanPageState extends State<ScanPage> {
                     ChoiceChip(
                       avatar: Icon(scanner is CameraScanner ? Icons.photo_camera : Icons.scanner),
                       label: Text('${scanner.name} · ${scanner.kind}'),
+                      showCheckmark: false,
                       selected: identical(scanner, _selected) && address.isEmpty,
                       onSelected: (_) => setState(() {
                         _selected = scanner;
@@ -219,6 +223,8 @@ class _ScanPageState extends State<ScanPage> {
                           : const Text('No pages yet'),
                     )
                   : ListView.separated(
+                      // Room for the button, so that it does not hide the end of the last page.
+                      padding: const EdgeInsets.only(bottom: 88),
                       itemCount: _pages.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 12),
                       itemBuilder: (_, index) => Image.memory(_pages[index]),
