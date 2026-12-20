@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:scanme/scan/page_processing.dart';
+import 'package:scanme/scan/paper_finder.dart';
 import 'package:scanme/scan/quad.dart';
 
 /// A photo of a sheet with lines of print on a dark table, the corners of the sheet being
@@ -136,6 +138,69 @@ void main() {
       expectNear(findPaper(photoOf(askew)), askew);
     });
 
+    test('hits the corners closely', () {
+      final corners = [(250, 200), (650, 220), (780, 1000), (120, 960)];
+      final found = findPaper(photoOf(corners))!;
+      for (var n = 0; n < 4; n++) {
+        expect(found.corners[n].x * 900, closeTo(corners[n].$1, 12), reason: 'x of corner $n in $found');
+        expect(found.corners[n].y * 1200, closeTo(corners[n].$2, 12), reason: 'y of corner $n in $found');
+      }
+    });
+
+    test('finds a white sheet on a bright table that is lit unevenly', () {
+      // The table gets brighter from left to right, up to the brightness of the sheet; the sheet
+      // is a little brighter than the table beside it everywhere, and throws a thin shadow.
+      final photo = img.Image(width: 900, height: 1200);
+      for (final pixel in photo) {
+        final table = 150 + (pixel.x * 75 / 900).round();
+        pixel.setRgb(table, table, table);
+      }
+      final corners = [(200, 250), (700, 230), (730, 980), (180, 1000)];
+      img.fillPolygon(
+        photo,
+        vertices: [for (final (x, y) in corners) img.Point(x + 5, y + 6)],
+        color: img.ColorRgb8(120, 120, 120),
+      );
+      img.fillPolygon(
+        photo,
+        vertices: [for (final (x, y) in corners) img.Point(x, y)],
+        color: img.ColorRgb8(238, 238, 238),
+      );
+      for (var y = 320; y < 900; y += 40) {
+        img.drawLine(photo, x1: 260, y1: y, x2: 640, y2: y, color: img.ColorRgb8(40, 40, 40), thickness: 4);
+      }
+
+      expectNear(findPaper(photo), corners);
+    });
+
+    test('finds a dark sheet on a bright ground', () {
+      final photo = img.Image(width: 600, height: 800)..clear(img.ColorRgb8(230, 230, 230));
+      final corners = [(120, 150), (480, 170), (470, 640), (110, 620)];
+      img.fillPolygon(
+        photo,
+        vertices: [for (final (x, y) in corners) img.Point(x, y)],
+        color: img.ColorRgb8(60, 70, 90),
+      );
+
+      expectNear(findPaper(photo), corners, width: 600, height: 800);
+    });
+
+    test('is quick enough for the live view of a camera', () {
+      final photo = photoOf([(250, 200), (650, 220), (780, 1000), (120, 960)]);
+      final small = img.copyResize(photo, width: 192, height: 256);
+      final gray = Uint8List(192 * 256);
+      for (final pixel in small) {
+        gray[pixel.y * 192 + pixel.x] = pixel.luminance.round();
+      }
+      final watch = Stopwatch()..start();
+      for (var n = 0; n < 10; n++) {
+        expect(findPaperInGray(gray, 192, 256), isNotNull);
+      }
+      final each = watch.elapsedMilliseconds / 10;
+      printOnFailure('one search took $each ms');
+      expect(each, lessThan(60));
+    });
+
     test('finds nothing where the picture is all paper or all table', () {
       expect(findPaper(img.Image(width: 300, height: 400)..clear(img.ColorRgb8(230, 230, 230))), isNull);
       expect(findPaper(img.Image(width: 300, height: 400)..clear(img.ColorRgb8(30, 30, 30))), isNull);
@@ -174,7 +239,8 @@ void main() {
 
     test('turns a receipt lying askew on the glass upright, as before', () {
       // A white lid, on it a receipt with a gray rim and lines of print, lying askew by 8 degrees.
-      final receipt = img.Image(width: 300, height: 700, numChannels: 4)..clear(img.ColorRgba8(215, 215, 215, 255));
+      final receipt = img.Image(width: 300, height: 700, numChannels: 4)
+        ..clear(img.ColorRgba8(215, 215, 215, 255));
       img.fillRect(receipt, x1: 4, y1: 4, x2: 295, y2: 695, color: img.ColorRgb8(250, 250, 250));
       for (var y = 40; y < 660; y += 24) {
         img.fillRect(

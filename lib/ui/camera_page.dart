@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
+import '../scan/paper_finder.dart';
+import '../scan/quad.dart';
+
 /// Takes one picture with the camera of the phone. Results in the picture as the camera wrote
 /// it, or in `null` if the user leaves without one.
 ///
@@ -21,6 +24,14 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   String? _error;
   bool _taking = false;
   bool _light = false;
+
+  /// The sheet found in the view of the camera, as parts of the view; `null` if none is seen.
+  Quad? _sheet;
+
+  /// How many looks in a row have found no sheet. The outline stays for a few of them, so that
+  /// it does not flicker.
+  int _missed = 0;
+  DateTime _looked = DateTime(0);
 
   @override
   void initState() {
@@ -44,7 +55,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       _camera = null;
       camera?.dispose();
       if (mounted) {
-        setState(() => _light = false);
+        setState(() {
+          _light = false;
+          _sheet = null;
+        });
       }
     } else if (state == AppLifecycleState.resumed && _camera == null && !_taking) {
       _open();
@@ -58,9 +72,21 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         throw CameraException('none', 'This device has no camera.');
       }
       final back = cameras.where((camera) => camera.lensDirection == CameraLensDirection.back).firstOrNull;
-      // A document wants every dot the camera has.
-      final camera = CameraController(back ?? cameras.first, ResolutionPreset.max, enableAudio: false);
+      // About eight million dots: more than a page is kept with, and quicker to read than
+      // everything the camera has.
+      final camera = CameraController(
+        back ?? cameras.first,
+        ResolutionPreset.ultraHigh,
+        enableAudio: false,
+        imageFormatGroup: Platform.isAndroid ? ImageFormatGroup.yuv420 : ImageFormatGroup.bgra8888,
+      );
       await camera.initialize();
+      try {
+        // The view is searched for the sheet while the user aims.
+        await camera.startImageStream((frame) => _look(camera, frame));
+      } on CameraException {
+        // Without the live search the sheet is still found in the picture taken.
+      }
       if (!mounted) {
         await camera.dispose();
         return;
@@ -80,6 +106,56 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     }
   }
 
+  /// Searches a frame of the live view for the sheet, a few times a second.
+  void _look(CameraController camera, CameraImage frame) {
+    final now = DateTime.now();
+    if (_taking || !mounted || now.difference(_looked) < const Duration(milliseconds: 180)) {
+      return;
+    }
+    _looked = now;
+    final plane = frame.planes.first;
+    // The first plane holds the brightness (YUV), or blue, green, red and alpha (BGRA), of
+    // which green stands for the brightness.
+    final each = frame.format.group == ImageFormatGroup.bgra8888 ? 4 : 1;
+    final offset = each == 4 ? 1 : 0;
+    final step = ((frame.width > frame.height ? frame.width : frame.height) / paperSearchSide).ceil().clamp(
+      1,
+      64,
+    );
+    final width = frame.width ~/ step, height = frame.height ~/ step;
+    final gray = Uint8List(width * height);
+    for (var y = 0; y < height; y++) {
+      final row = y * step * plane.bytesPerRow;
+      for (var x = 0; x < width; x++) {
+        final at = row + x * step * each + offset;
+        gray[y * width + x] = at < plane.bytes.length ? plane.bytes[at] : 0;
+      }
+    }
+    var found = findPaperInGray(gray, width, height);
+    if (found != null && Platform.isAndroid) {
+      // The frames come as the sensor lies in the phone, the view as the phone is held.
+      found = _turned(found, camera.description.sensorOrientation);
+    }
+    if (found == null && _sheet != null && ++_missed < 4) {
+      return;
+    }
+    _missed = 0;
+    if (found != null || _sheet != null) {
+      setState(() => _sheet = found);
+    }
+  }
+
+  /// [quad] as it lies in a picture that is turned clockwise by [degrees].
+  static Quad _turned(Quad quad, int degrees) {
+    Corner turn(Corner c) => switch (degrees % 360) {
+      90 => (x: 1 - c.y, y: c.x),
+      180 => (x: 1 - c.x, y: 1 - c.y),
+      270 => (x: c.y, y: 1 - c.x),
+      _ => c,
+    };
+    return Quad(turn(quad.topLeft), turn(quad.topRight), turn(quad.bottomRight), turn(quad.bottomLeft));
+  }
+
   Future<void> _take() async {
     final camera = _camera;
     if (camera == null || _taking) {
@@ -87,6 +163,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     }
     setState(() => _taking = true);
     try {
+      if (camera.value.isStreamingImages) {
+        await camera.stopImageStream();
+      }
       final file = await camera.takePicture();
       final Uint8List picture = await file.readAsBytes();
       // The picture is read: no copy of the document is left lying around.
@@ -133,7 +212,16 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
           fit: StackFit.expand,
           children: [
             if (camera != null)
-              Center(child: CameraPreview(camera))
+              Center(
+                child: CameraPreview(
+                  camera,
+                  child: _sheet == null
+                      ? null
+                      : CustomPaint(
+                          painter: _SheetPainter(_sheet!, Theme.of(context).colorScheme.primaryContainer),
+                        ),
+                ),
+              )
             else if (_error != null)
               Center(
                 child: Padding(
@@ -218,4 +306,32 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// Draws the outline of the sheet the camera sees.
+class _SheetPainter extends CustomPainter {
+  _SheetPainter(this.sheet, this.color);
+
+  final Quad sheet;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline = Path()
+      ..addPolygon([
+        for (final corner in sheet.corners) Offset(corner.x * size.width, corner.y * size.height),
+      ], true);
+    canvas.drawPath(outline, Paint()..color = color.withValues(alpha: 0.25));
+    canvas.drawPath(
+      outline,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 4,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SheetPainter old) => old.sheet != sheet || old.color != color;
 }

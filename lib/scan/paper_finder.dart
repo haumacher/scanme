@@ -1,0 +1,473 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:image/image.dart' as img;
+
+import 'quad.dart';
+
+/// The longer side of the small gray picture a sheet is searched in, in dots. That is enough to
+/// see where the paper is, leaves out the print on it, and is quick enough for the live view of
+/// a camera.
+const paperSearchSide = 256;
+
+/// Finds a sheet of paper in a photo.
+///
+/// Answers `null` if the photo shows no sheet with four corners in view, or if the sheet fills
+/// the picture.
+Quad? findPaper(img.Image photo) {
+  final scale = paperSearchSide / math.max(photo.width, photo.height);
+  final small = scale < 1
+      ? img.copyResize(
+          photo,
+          width: math.max(8, (photo.width * scale).round()),
+          height: math.max(8, (photo.height * scale).round()),
+          interpolation: img.Interpolation.average,
+        )
+      : photo;
+  final gray = Uint8List(small.width * small.height);
+  for (final pixel in small) {
+    gray[pixel.y * small.width + pixel.x] = pixel.luminance.round().clamp(0, 255);
+  }
+  return findPaperInGray(gray, small.width, small.height);
+}
+
+/// Finds a sheet of paper in a small gray picture of [width] times [height] dots, one byte a dot.
+///
+/// The edges of the sheet are looked for first: four straight lines that are brighter on the
+/// same side each, the inner or the outer one, and that enclose a good part of the picture.
+/// That also finds a white sheet on a table nearly as bright, as long as its edge shows. Where
+/// no four such lines are found, the largest bright patch with four corners is taken.
+Quad? findPaperInGray(Uint8List gray, int width, int height) {
+  if (width < 16 || height < 16) {
+    return null;
+  }
+  final smooth = _blurred(gray, width, height);
+  final quad = findPaperByEdges(smooth, width, height) ?? _byBrightness(smooth, width, height);
+  if (quad == null || !quad.isConvex) {
+    return null;
+  }
+  // A sheet that reaches into every corner of the picture leaves nothing to cut away.
+  var atCorners = true;
+  for (var n = 0; n < 4; n++) {
+    final corner = quad.corners[n], picture = Quad.whole.corners[n];
+    if ((corner.x - picture.x).abs() > 0.03 || (corner.y - picture.y).abs() > 0.03) {
+      atCorners = false;
+    }
+  }
+  return atCorners ? null : quad;
+}
+
+/// [gray] with every dot replaced by the mean of itself and its neighbors, twice.
+Uint8List _blurred(Uint8List gray, int w, int h) {
+  var from = gray;
+  for (var pass = 0; pass < 2; pass++) {
+    final to = Uint8List(w * h);
+    for (var y = 0; y < h; y++) {
+      final y0 = y > 0 ? y - 1 : y, y1 = y < h - 1 ? y + 1 : y;
+      for (var x = 0; x < w; x++) {
+        final x0 = x > 0 ? x - 1 : x, x1 = x < w - 1 ? x + 1 : x;
+        to[y * w + x] =
+            (from[y0 * w + x0] +
+                from[y0 * w + x] +
+                from[y0 * w + x1] +
+                from[y * w + x0] +
+                from[y * w + x] +
+                from[y * w + x1] +
+                from[y1 * w + x0] +
+                from[y1 * w + x] +
+                from[y1 * w + x1] +
+                4) ~/
+            9;
+      }
+    }
+    from = to;
+  }
+  return from;
+}
+
+/// A straight line in the picture: the points p with `nx * p.x + ny * p.y = c`. The normal
+/// (nx, ny) has the length 1 and points to the brighter side.
+class _Line {
+  _Line(this.nx, this.ny, this.c, this.votes);
+
+  final double nx, ny, c;
+  final int votes;
+
+  double get angle => math.atan2(ny, nx);
+
+  /// Where this line crosses [other], `null` if the two run side by side.
+  (double, double)? cross(_Line other) {
+    final det = nx * other.ny - ny * other.nx;
+    if (det.abs() < 1e-6) {
+      return null;
+    }
+    return ((c * other.ny - ny * other.c) / det, (nx * other.c - c * other.nx) / det);
+  }
+}
+
+double _angleBetween(double a, double b) {
+  var d = (a - b).abs() % (2 * math.pi);
+  if (d > math.pi) d = 2 * math.pi - d;
+  return d;
+}
+
+/// The sheet by its edges alone, in a gray picture that is smoothed already. `null` if no four
+/// edges enclose a sheet.
+Quad? findPaperByEdges(Uint8List gray, int w, int h) {
+  // How fast the brightness changes at every dot, and in which direction it grows.
+  final strength = Uint16List(w * h);
+  final direction = Float32List(w * h);
+  final counts = Int32List(1024);
+  for (var y = 1; y < h - 1; y++) {
+    for (var x = 1; x < w - 1; x++) {
+      final at = y * w + x;
+      final gx =
+          gray[at - w + 1] +
+          2 * gray[at + 1] +
+          gray[at + w + 1] -
+          gray[at - w - 1] -
+          2 * gray[at - 1] -
+          gray[at + w - 1];
+      final gy =
+          gray[at + w - 1] +
+          2 * gray[at + w] +
+          gray[at + w + 1] -
+          gray[at - w - 1] -
+          2 * gray[at - w] -
+          gray[at - w + 1];
+      final value = math.min(1023, math.sqrt(gx * gx + gy * gy).round());
+      strength[at] = value;
+      direction[at] = math.atan2(gy, gx);
+      counts[value]++;
+    }
+  }
+  // An edge is what changes faster than most dots do, and clearly at all.
+  var threshold = 1023, above = 0;
+  final wanted = (w * h * 0.18).round();
+  while (threshold > 24 && above + counts[threshold] <= wanted) {
+    above += counts[threshold];
+    threshold--;
+  }
+  threshold = math.max(threshold, 24);
+
+  // Every dot of an edge votes for the lines through it that run across its direction.
+  final diagonal = math.sqrt(w * w + h * h).ceil();
+  const angles = 360;
+  final rhos = 2 * diagonal + 1;
+  final votes = Int32List(angles * rhos);
+  final cosines = [for (var t = 0; t < angles; t++) math.cos(t * math.pi / 180)];
+  final sines = [for (var t = 0; t < angles; t++) math.sin(t * math.pi / 180)];
+  final edgeDots = <int>[];
+  for (var y = 1; y < h - 1; y++) {
+    for (var x = 1; x < w - 1; x++) {
+      final at = y * w + x;
+      if (strength[at] < threshold) continue;
+      edgeDots.add(at);
+      final t0 = (direction[at] * 180 / math.pi).round();
+      for (var dt = -3; dt <= 3; dt++) {
+        final t = (t0 + dt + 720) % angles;
+        final rho = (x * cosines[t] + y * sines[t]).round() + diagonal;
+        votes[t * rhos + rho]++;
+      }
+    }
+  }
+
+  // A line that is found may run on where the edge is fainter: a sheet on a ground nearly as
+  // bright as itself in one corner.
+  final faint = math.max(16, threshold ~/ 3);
+
+  // The lines most dots agree on, no two of them nearly the same.
+  final least = (math.min(w, h) * 0.18).round();
+  final cells = <int>[];
+  for (var cell = 0; cell < votes.length; cell++) {
+    if (votes[cell] >= least) cells.add(cell);
+  }
+  cells.sort((a, b) => votes[b].compareTo(votes[a]));
+  final rough = <(int, int, int)>[];
+  for (final cell in cells) {
+    final t = cell ~/ rhos, rho = cell % rhos - diagonal;
+    var taken = false;
+    for (final (ot, orho, _) in rough) {
+      var dt = (t - ot).abs();
+      if (dt > 180) dt = 360 - dt;
+      if (dt < 9 && (rho - orho).abs() < 9) {
+        taken = true;
+        break;
+      }
+    }
+    if (!taken) {
+      rough.add((t, rho, votes[cell]));
+      if (rough.length >= 60) break;
+    }
+  }
+  if (rough.length < 4) {
+    return null;
+  }
+
+  // Each line laid exactly through the dots that voted for it.
+  final lines = <_Line>[];
+  for (final (t, rho, count) in rough) {
+    final nx = cosines[t], ny = sines[t];
+    final angle = t * math.pi / 180;
+    var n = 0, sumX = 0.0, sumY = 0.0, sumXX = 0.0, sumYY = 0.0, sumXY = 0.0;
+    for (final at in edgeDots) {
+      final x = at % w, y = at ~/ w;
+      if ((x * nx + y * ny - rho).abs() > 2.5) continue;
+      if (_angleBetween(direction[at], angle) > 0.3) continue;
+      n++;
+      sumX += x;
+      sumY += y;
+      sumXX += x * x;
+      sumYY += y * y;
+      sumXY += x * y;
+    }
+    if (n < least) {
+      lines.add(_Line(nx, ny, rho.toDouble(), count));
+      continue;
+    }
+    final meanX = sumX / n, meanY = sumY / n;
+    final xx = sumXX / n - meanX * meanX, yy = sumYY / n - meanY * meanY, xy = sumXY / n - meanX * meanY;
+    // The line runs the way the dots spread most; its normal stands across that.
+    final along = 0.5 * math.atan2(2 * xy, xx - yy);
+    var fx = -math.sin(along), fy = math.cos(along);
+    if (fx * nx + fy * ny < 0) {
+      fx = -fx;
+      fy = -fy;
+    }
+    lines.add(_Line(fx, fy, fx * meanX + fy * meanY, count));
+  }
+
+  // The print on a sheet makes many lines side by side, and more of them than the sheet has
+  // edges. Of the lines that run the same way, the strongest are kept and the outermost ones:
+  // the edge of a sheet lies outside its print.
+  final kept = <_Line>[];
+  final grouped = List.filled(lines.length, false);
+  for (var i = 0; i < lines.length; i++) {
+    if (grouped[i]) continue;
+    final group = <_Line>[];
+    for (var j = i; j < lines.length; j++) {
+      if (!grouped[j] && _angleBetween(lines[i].angle, lines[j].angle) < 0.21) {
+        grouped[j] = true;
+        group.add(lines[j]);
+      }
+    }
+    // The lines come by their votes, the strongest first.
+    final chosen = <_Line>{...group.take(3)};
+    // How far a line lies out is measured along the way the group looks, at the middle of the
+    // picture's width and height.
+    double out(_Line line) => line.c - (line.nx * w / 2 + line.ny * h / 2);
+    final byPlace = [...group]..sort((a, b) => out(a).compareTo(out(b)));
+    chosen
+      ..add(byPlace.first)
+      ..add(byPlace.last);
+    kept.addAll(chosen);
+  }
+  lines
+    ..clear()
+    ..addAll(kept);
+
+  /// The part of the way from (x0, y0) to (x1, y1) that runs along an edge which is brighter
+  /// on the side the normal of [line] points to.
+  double support(_Line line, double x0, double y0, double x1, double y1) {
+    final length = math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+    final steps = math.max(1, length.round());
+    final angle = line.angle;
+    var hits = 0;
+    for (var step = 0; step <= steps; step++) {
+      final px = x0 + (x1 - x0) * step / steps, py = y0 + (y1 - y0) * step / steps;
+      var hit = false;
+      for (var off = -1; off <= 1 && !hit; off++) {
+        final x = (px + off * line.nx).round(), y = (py + off * line.ny).round();
+        if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+        final at = y * w + x;
+        if (strength[at] >= faint && _angleBetween(direction[at], angle) < 0.45) hit = true;
+      }
+      if (hit) hits++;
+    }
+    return hits / (steps + 1);
+  }
+
+  // Four lines make a sheet if the brighter side of each is the inside (a bright sheet), or of
+  // each the outside (a dark sheet on a bright ground).
+  Quad? best;
+  var bestScore = 0.0;
+  for (final inside in [1.0, -1.0]) {
+    // Pairs of lines that face each other with room between them.
+    final pairs = <(_Line, _Line)>[];
+    for (var i = 0; i < lines.length; i++) {
+      for (var j = i + 1; j < lines.length; j++) {
+        final a = lines[i], b = lines[j];
+        if (_angleBetween(a.angle, b.angle) < math.pi - 0.6) continue;
+        // The distance from one line to the other, measured into the sheet.
+        final between = -inside * (a.c + b.c);
+        if (between < math.min(w, h) * 0.15) continue;
+        pairs.add((a, b));
+      }
+    }
+    for (var p = 0; p < pairs.length; p++) {
+      for (var q = p + 1; q < pairs.length; q++) {
+        final (a, b) = pairs[p];
+        final (c, d) = pairs[q];
+        final turn = _angleBetween(a.angle, c.angle);
+        if (turn < 0.9 || turn > math.pi - 0.9) continue;
+        final corners = [a.cross(c), c.cross(b), b.cross(d), d.cross(a)];
+        if (corners.contains(null)) continue;
+        final points = [for (final corner in corners) corner!];
+        var inView = true;
+        for (final (x, y) in points) {
+          if (x < -0.04 * w || y < -0.04 * h || x > 1.04 * w || y > 1.04 * h) inView = false;
+        }
+        if (!inView) continue;
+        final quad = _ordered(points, w, h);
+        if (quad == null) continue;
+        final area = quad.area;
+        if (area < 0.10) continue;
+        // Every side has to run along an edge for the most part.
+        final sides = [(a, 3, 0), (c, 0, 1), (b, 1, 2), (d, 2, 3)];
+        var sum = 0.0, weakest = 1.0;
+        for (final (line, from, to) in sides) {
+          final (x0, y0) = points[from];
+          final (x1, y1) = points[to];
+          final part = support(line, x0, y0, x1, y1);
+          sum += part;
+          if (part < weakest) weakest = part;
+        }
+        if (weakest < 0.45) continue;
+        final score = sum / 4 * math.sqrt(area);
+        if (score > bestScore) {
+          bestScore = score;
+          best = quad;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/// The four [points], in dots, as a quad that starts at the corner nearest to the top left of
+/// the picture and goes around clockwise, a little inside the edge so that no rim of the ground
+/// comes along. `null` if the points do not go around a convex shape.
+Quad? _ordered(List<(double, double)> points, int w, int h) {
+  final cx = points.fold(0.0, (sum, p) => sum + p.$1) / 4, cy = points.fold(0.0, (sum, p) => sum + p.$2) / 4;
+  final around = [...points]
+    ..sort((p, q) => math.atan2(p.$2 - cy, p.$1 - cx).compareTo(math.atan2(q.$2 - cy, q.$1 - cx)));
+  var first = 0;
+  for (var n = 1; n < 4; n++) {
+    if (around[n].$1 + around[n].$2 < around[first].$1 + around[first].$2) first = n;
+  }
+  Corner corner(int n) {
+    final (x, y) = around[(first + n) % 4];
+    // One dot towards the middle.
+    final dx = cx - x, dy = cy - y;
+    final length = math.max(1e-6, math.sqrt(dx * dx + dy * dy));
+    return (x: ((x + dx / length) / w).clamp(0.0, 1.0), y: ((y + dy / length) / h).clamp(0.0, 1.0));
+  }
+
+  final quad = Quad(corner(0), corner(1), corner(2), corner(3));
+  return quad.isConvex ? quad : null;
+}
+
+/// The sheet as the largest bright patch with four corners.
+Quad? _byBrightness(Uint8List light, int w, int h) {
+  final total = w * h;
+  final counts = List.filled(256, 0);
+  for (final value in light) {
+    counts[value]++;
+  }
+  // The brightness that parts paper and ground best (Otsu).
+  var sumAll = 0.0;
+  for (var value = 0; value < 256; value++) {
+    sumAll += value * counts[value];
+  }
+  var below = 0, sumBelow = 0.0, best = -1.0, threshold = 128;
+  for (var value = 0; value < 256; value++) {
+    below += counts[value];
+    if (below == 0) continue;
+    final above = total - below;
+    if (above == 0) break;
+    sumBelow += value * counts[value];
+    final meanBelow = sumBelow / below, meanAbove = (sumAll - sumBelow) / above;
+    final between = below * above * (meanBelow - meanAbove) * (meanBelow - meanAbove);
+    if (between > best) {
+      best = between;
+      threshold = value;
+    }
+  }
+
+  // The largest bright patch is the paper.
+  final label = Int32List(total);
+  var largest = 0, largestSize = 0, next = 0;
+  final stack = <int>[];
+  for (var start = 0; start < total; start++) {
+    if (light[start] <= threshold || label[start] != 0) continue;
+    next++;
+    var size = 0;
+    label[start] = next;
+    stack.add(start);
+    while (stack.isNotEmpty) {
+      final at = stack.removeLast();
+      size++;
+      final x = at % w, y = at ~/ w;
+      void visit(int nx, int ny) {
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) return;
+        final n = ny * w + nx;
+        if (light[n] > threshold && label[n] == 0) {
+          label[n] = next;
+          stack.add(n);
+        }
+      }
+
+      visit(x - 1, y);
+      visit(x + 1, y);
+      visit(x, y - 1);
+      visit(x, y + 1);
+    }
+    if (size > largestSize) {
+      largestSize = size;
+      largest = next;
+    }
+  }
+  if (largestSize < total * 0.08) {
+    return null;
+  }
+
+  // Its corners are the points that reach farthest towards the corners of the picture.
+  var topLeft = (0, 0), topRight = (0, 0), bottomRight = (0, 0), bottomLeft = (0, 0);
+  var minSum = 1 << 30, maxSum = -(1 << 30), minDiff = 1 << 30, maxDiff = -(1 << 30);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      if (label[y * w + x] != largest) continue;
+      final sum = x + y, diff = x - y;
+      if (sum < minSum) {
+        minSum = sum;
+        topLeft = (x, y);
+      }
+      if (sum > maxSum) {
+        maxSum = sum;
+        bottomRight = (x, y);
+      }
+      if (diff > maxDiff) {
+        maxDiff = diff;
+        topRight = (x, y);
+      }
+      if (diff < minDiff) {
+        minDiff = diff;
+        bottomLeft = (x, y);
+      }
+    }
+  }
+  Corner corner((int, int) point, double dx, double dy) =>
+      (x: ((point.$1 + dx) / w).clamp(0.0, 1.0), y: ((point.$2 + dy) / h).clamp(0.0, 1.0));
+  final quad = Quad(
+    corner(topLeft, 1, 1),
+    corner(topRight, 0, 1),
+    corner(bottomRight, 0, 0),
+    corner(bottomLeft, 1, 0),
+  );
+  if (!quad.isConvex) {
+    return null;
+  }
+  // A sheet fills its four corners. What is bright but has another shape is no sheet.
+  final filled = largestSize / total / quad.area;
+  return filled < 0.8 || filled > 1.25 ? null : quad;
+}

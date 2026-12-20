@@ -41,8 +41,13 @@ with the slant of a photo taken out. The corners are found when the page comes i
   lies askew on the glass upright, by up to 45 degrees; the angle is found from the lines of the
   text and the edges of the sheet. **Trim to the paper** leaves the empty glass out, for a receipt
   that is smaller than the paper size. Both are settings of the profile.
-- In a photo, as a bright sheet on a darker ground. A dark table under a white paper makes that
-  easy; a sheet on a ground as bright as itself is not found, and the whole photo is the page.
+- In a photo, by the edges of the sheet: four straight lines that are brighter on the same side
+  each and enclose a good part of the picture. A dark table under a white paper makes that easy,
+  but a white sheet on a table nearly as bright is found as well as long as its edge or its shadow
+  shows. Where no four such lines are found, the largest bright patch with four corners is taken;
+  where there is none either, the whole photo is the page. The same search runs on the live view
+  of the camera a few times a second and draws the sheet it sees, so that it shows before the
+  picture is taken whether the sheet will be found.
 
 Every page has the same buttons above it, whatever it came from:
 
@@ -180,8 +185,9 @@ exists it stays in use.
 - `lib/scan/sane_scanner.dart` – scanning through SANE.
 - `lib/scan/camera_scanner.dart`, `lib/ui/camera_page.dart` – taking a picture with the camera of a
   phone.
-- `lib/scan/quad.dart` – the four corners of the paper in a picture: finding a sheet in a photo,
-  and cutting the paper out as a rectangle.
+- `lib/scan/quad.dart` – the four corners of the paper in a picture, and cutting the paper out as
+  a rectangle.
+- `lib/scan/paper_finder.dart` – finding a sheet in a photo and in the live view of the camera.
 - `lib/scan/scanned_page.dart` – a page of a document: the picture as delivered, the corners, the
   turn.
 - `lib/ui/crop_page.dart` – moving the corners of the paper.

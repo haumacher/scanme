@@ -51,6 +51,21 @@ class _HomePageState extends State<HomePage> {
   /// What became of the last document, once it was handed in or sent.
   String? _handedIn;
 
+  /// The number of pictures that have come in and are being made pages of.
+  int _incoming = 0;
+
+  /// What is going on while a scan runs, in a few words; `null` while none runs.
+  String? get _status {
+    if (!_scanning) {
+      return null;
+    }
+    final photo = widget.store.selected?.scanner is CameraScanner;
+    if (_incoming > 0) {
+      return photo ? 'Finding the paper…' : 'Getting the page ready…';
+    }
+    return photo ? 'Waiting for the camera…' : 'Scanning…';
+  }
+
   /// Whether the paper of a page is being cut out anew.
   bool _cutting = false;
 
@@ -332,16 +347,24 @@ class _HomePageState extends State<HomePage> {
     // How fine a page is says the page itself in the best case, else the profile. A camera has
     // no such number.
     final asked = photo ? null : profile.options.resolution.toDouble();
-    final pages = profile.scanner
-        .scan(profile.options)
-        .asyncMap(
-          (picture) => ScannedPage.of(
-            picture,
-            processing,
-            photo: photo,
-            dpi: asked == null ? null : JpegInfo.of(picture)?.dpi ?? asked,
-          ),
+    final pages = profile.scanner.scan(profile.options).asyncMap((picture) async {
+      // The picture is there; what follows takes a moment the user should know about.
+      if (mounted) {
+        setState(() => _incoming++);
+      }
+      try {
+        return await ScannedPage.of(
+          picture,
+          processing,
+          photo: photo,
+          dpi: asked == null ? null : JpegInfo.of(picture)?.dpi ?? asked,
         );
+      } finally {
+        if (mounted) {
+          setState(() => _incoming--);
+        }
+      }
+    });
     setState(() {
       _error = null;
       // The pages join those on the screen: a document is closed with Done, not with a scan.
@@ -425,13 +448,27 @@ class _HomePageState extends State<HomePage> {
                       padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),
                       child: Text(_handedIn!, style: TextStyle(color: Theme.of(context).colorScheme.primary)),
                     ),
+                  if (_status != null && _pages.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),
+                      child: Row(
+                        children: [
+                          const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(_status!),
+                        ],
+                      ),
+                    ),
                   Expanded(
                     child: profile == null
                         ? _Welcome(
                             onSetUp: () => setUpScanner(context, widget.store, destinations: _destinations),
                           )
                         : _pages.isEmpty
-                        ? _Empty(scanning: _scanning)
+                        ? _Empty(status: _status)
                         : _PageList(
                             _pages,
                             onTurn: (index, {required clockwise}) {
@@ -642,9 +679,10 @@ class _Welcome extends StatelessWidget {
 
 /// What the page shows as long as there is no page.
 class _Empty extends StatelessWidget {
-  const _Empty({required this.scanning});
+  const _Empty({required this.status});
 
-  final bool scanning;
+  /// What is going on, `null` if nothing is.
+  final String? status;
 
   @override
   Widget build(BuildContext context) {
@@ -656,10 +694,13 @@ class _Empty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.description_outlined, size: 72, color: color.withValues(alpha: 0.4)),
+            if (status == null)
+              Icon(Icons.description_outlined, size: 72, color: color.withValues(alpha: 0.4))
+            else
+              const SizedBox.square(dimension: 48, child: CircularProgressIndicator()),
             const SizedBox(height: 16),
             Text(
-              scanning ? 'Scanning…' : 'Put the paper in place and press Scan.',
+              status ?? 'Put the paper in place and press Scan.',
               style: theme.textTheme.bodyLarge?.copyWith(color: color),
               textAlign: TextAlign.center,
             ),

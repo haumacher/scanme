@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
 import 'edges.dart';
+import 'paper_finder.dart';
 import 'quad.dart';
 import 'trim.dart';
 
