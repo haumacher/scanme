@@ -99,8 +99,12 @@ longer side becomes that of A4.
 - **HTTP upload**: any server that takes a file with `PUT` (the name of the file is added to the
   address, or put where `{name}` stands) or as a form with `POST`, optionally with an
   `Authorization` header.
-- **SFTP**: a directory of a machine reached over SSH, with user name and password. The key of the
-  machine is remembered the first time; a machine that shows another key later is not talked to.
+- **SFTP**: a directory of a machine reached over SSH. ScanMe signs in with a key, with a password,
+  or with both. A key is made by ScanMe (Ed25519), pasted, or on a computer read from a file such
+  as `~/.ssh/id_ed25519`; one locked with a passphrase is taken together with it. The setup page
+  shows the public part of the key to be added to `.ssh/authorized_keys` on the machine. The key
+  of the machine is remembered the first time; a machine that shows another key later is not
+  talked to.
 - **S3 bucket**: Amazon S3 and every store that speaks its protocol (MinIO, Backblaze B2,
   Cloudflare R2, Wasabi, Google Cloud Storage with its interoperability keys). Requests are signed
   with AWS Signature Version 4.

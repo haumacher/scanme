@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:pinenacl/ed25519.dart' show SigningKey;
 
 import '../output/scan_files.dart';
 import 'destination.dart';
@@ -33,7 +34,29 @@ class SftpKind extends DestinationKind {
     DestinationField('host', 'Machine', hint: 'nas.example.com'),
     DestinationField('port', 'Port', type: FieldType.number, initial: '22'),
     DestinationField('user', 'User name'),
-    DestinationField('password', 'Password', type: FieldType.secret),
+    DestinationField(
+      'key',
+      'Key',
+      type: FieldType.privateKey,
+      optional: true,
+      helper:
+          'The machine lets the key in once its public part is a line of the file '
+          '.ssh/authorized_keys of the user there.',
+    ),
+    DestinationField(
+      'passphrase',
+      'Passphrase of the key',
+      type: FieldType.secret,
+      optional: true,
+      helper: 'Only for a key that is locked with one.',
+    ),
+    DestinationField(
+      'password',
+      'Password',
+      type: FieldType.secret,
+      optional: true,
+      helper: 'Instead of a key, or for a machine that asks for both.',
+    ),
     DestinationField(
       'directory',
       'Directory',
@@ -45,6 +68,48 @@ class SftpKind extends DestinationKind {
 
   @override
   bool get canCheck => true;
+
+  @override
+  String? missing(Destination destination) {
+    final missing = super.missing(destination);
+    if (missing != null) {
+      return missing;
+    }
+    final key = destination['key'];
+    if (key.isEmpty) {
+      return destination['password'].isEmpty ? 'A key or a password is missing.' : null;
+    }
+    try {
+      _identities(destination);
+      return null;
+    } on DeliveryException catch (error) {
+      return error.message;
+    }
+  }
+
+  /// The key of the destination, unlocked.
+  static List<SSHKeyPair> _identities(Destination destination) {
+    final key = destination['key'];
+    if (key.isEmpty) {
+      return const [];
+    }
+    try {
+      final passphrase = destination['passphrase'];
+      if (SSHKeyPair.isEncryptedPem(key) && passphrase.isEmpty) {
+        throw const DeliveryException('The key is locked with a passphrase. Enter it below the key.');
+      }
+      // A passphrase means nothing to a key that is not locked.
+      return SSHKeyPair.fromPem(key, SSHKeyPair.isEncryptedPem(key) ? passphrase : null);
+    } on DeliveryException {
+      rethrow;
+    } on Object {
+      throw DeliveryException(
+        destination['passphrase'].isEmpty
+            ? 'The key cannot be read. It has to be a private key as OpenSSH writes it.'
+            : 'The key cannot be unlocked. Check the passphrase.',
+      );
+    }
+  }
 
   @override
   String placeOf(Destination destination) {
@@ -60,6 +125,8 @@ class SftpKind extends DestinationKind {
     final host = destination['host'];
     final port = int.tryParse(destination['port']) ?? 22;
     final known = destination[hostKeySetting];
+    final identities = _identities(destination);
+    final password = destination['password'];
     String? seen;
     SSHClient? client;
 
@@ -75,7 +142,8 @@ class SftpKind extends DestinationKind {
       client = SSHClient(
         socket,
         username: destination['user'],
-        onPasswordRequest: () => destination['password'],
+        identities: identities.isEmpty ? null : identities,
+        onPasswordRequest: password.isEmpty ? null : () => password,
         onVerifyHostKey: (type, fingerprint) {
           seen = '$type ${_readable(fingerprint)}';
           return known.isEmpty || known == seen;
@@ -94,7 +162,12 @@ class SftpKind extends DestinationKind {
       if (changed()) {
         throw otherKey();
       }
-      throw const DeliveryException('The machine does not accept the user name and the password.');
+      throw DeliveryException(
+        identities.isEmpty
+            ? 'The machine does not accept the user name and the password.'
+            : 'The machine does not let the key in. Its public part has to be a line of the file '
+                  '.ssh/authorized_keys of the user there.',
+      );
     } on SftpStatusError catch (error) {
       throw DeliveryException(
         error.code == SftpStatusCode.permissionDenied
@@ -193,5 +266,39 @@ class SftpKind extends DestinationKind {
       }
       return 'The machine accepts the sign-in. The directory is not there yet; it is made with the first scan.';
     });
+  }
+}
+
+/// A new private SSH key (Ed25519) as OpenSSH writes it, without a passphrase.
+String newSshKey({String comment = 'scanme'}) {
+  final key = SigningKey.generate();
+  return OpenSSHEd25519KeyPair(Uint8List.fromList(key.verifyKey), Uint8List.fromList(key), comment).toPem();
+}
+
+/// Whether [text] looks like a private key.
+bool looksLikeSshKey(String text) => RegExp(r'-----BEGIN [A-Z ]*PRIVATE KEY-----').hasMatch(text);
+
+/// Whether a private key is locked with a passphrase, `false` also for what is no key.
+bool sshKeyIsLocked(String privateKey) {
+  try {
+    return SSHKeyPair.isEncryptedPem(privateKey);
+  } on Object {
+    return false;
+  }
+}
+
+/// The public part of a private key, as the line that goes into `.ssh/authorized_keys`, or
+/// `null` if the key cannot be read, for example because it is locked and [passphrase] is not
+/// the one that unlocks it.
+String? sshPublicKey(String privateKey, {String passphrase = '', String comment = 'scanme'}) {
+  try {
+    final locked = SSHKeyPair.isEncryptedPem(privateKey);
+    if (locked && passphrase.isEmpty) {
+      return null;
+    }
+    final pair = SSHKeyPair.fromPem(privateKey, locked ? passphrase : null).first;
+    return '${pair.type} ${base64.encode(pair.toPublicKey().encode())} $comment';
+  } on Object {
+    return null;
   }
 }

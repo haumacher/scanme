@@ -12,6 +12,7 @@ import 'package:scanme/destination/http_support.dart';
 import 'package:scanme/destination/http_upload_destination.dart';
 import 'package:scanme/destination/paperless_destination.dart';
 import 'package:scanme/destination/s3_destination.dart';
+import 'package:scanme/destination/sftp_destination.dart';
 import 'package:scanme/destination/webdav_destination.dart';
 import 'package:scanme/inbox/connection_store.dart';
 import 'package:scanme/output/scan_files.dart';
@@ -411,6 +412,40 @@ void main() {
       };
       expect(written, {'a.pdf': 'one', 'a_2.pdf': 'two', 'b.pdf': 'pdf'});
     }, skip: Platform.isAndroid || Platform.isIOS);
+  });
+
+  group('SFTP keys', () {
+    test('makes a key OpenSSH can read, and tells its public part', () {
+      final key = newSshKey();
+      final public = sshPublicKey(key)!;
+
+      expect(key, startsWith('-----BEGIN OPENSSH PRIVATE KEY-----'));
+      expect(looksLikeSshKey(key), isTrue);
+      expect(sshKeyIsLocked(key), isFalse);
+      expect(public, matches(RegExp(r'^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]+=* scanme$')));
+      // A passphrase means nothing to a key that is not locked.
+      expect(sshPublicKey(key, passphrase: 'whatever'), public);
+      expect(sshPublicKey(newSshKey()), isNot(public));
+    });
+
+    test('knows what is no key', () {
+      expect(looksLikeSshKey('ssh-ed25519 AAAA public'), isFalse);
+      expect(
+        sshPublicKey('-----BEGIN OPENSSH PRIVATE KEY-----\nnonsense\n-----END OPENSSH PRIVATE KEY-----'),
+        isNull,
+      );
+      expect(sshKeyIsLocked('nonsense'), isFalse);
+    });
+
+    test('asks for a key or a password', () {
+      const kind = SftpKind();
+      final machine = {'host': 'nas', 'port': '22', 'user': 'me'};
+
+      expect(kind.missing(destination('sftp', machine)), 'A key or a password is missing.');
+      expect(kind.missing(destination('sftp', machine, {'password': 'pw'})), isNull);
+      expect(kind.missing(destination('sftp', machine, {'key': newSshKey()})), isNull);
+      expect(kind.missing(destination('sftp', machine, {'key': 'nonsense'})), contains('cannot be read'));
+    });
   });
 
   group('addresses', () {

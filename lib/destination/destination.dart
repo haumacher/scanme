@@ -111,6 +111,9 @@ enum FieldType {
 
   /// One of a few choices.
   choice,
+
+  /// A private SSH key, kept in the keyring: made by ScanMe, pasted or read from a file.
+  privateKey,
 }
 
 /// A setting a kind of destination asks for.

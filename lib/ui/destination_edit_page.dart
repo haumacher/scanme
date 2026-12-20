@@ -1,9 +1,13 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../destination/destination.dart';
 import '../destination/destination_kinds.dart';
 import '../destination/folder_destination.dart';
+import '../destination/sftp_destination.dart';
 import '../output/scan_files.dart';
 import 'destination_icon.dart';
 import 'qr_scan_page.dart';
@@ -27,7 +31,9 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
   late final _name = TextEditingController(text: widget.destination.name);
   late final _texts = {
     for (final field in _kind.fields)
-      if (field.type != FieldType.folder && field.type != FieldType.choice)
+      if (field.type != FieldType.folder &&
+          field.type != FieldType.choice &&
+          field.type != FieldType.privateKey)
         field.key: TextEditingController(text: widget.destination[field.key]),
   };
   late final _choices = {
@@ -36,6 +42,12 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
         field.key: field.choices.containsKey(widget.destination[field.key])
             ? widget.destination[field.key]
             : field.initial ?? field.choices.keys.first,
+  };
+
+  /// The private keys, by the keys of their fields.
+  late final _keys = {
+    for (final field in _kind.fields)
+      if (field.type == FieldType.privateKey) field.key: widget.destination[field.key],
   };
   late String _folder = widget.destination['folder'];
   late String _folderLabel = widget.destination['folderLabel'];
@@ -85,6 +97,11 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
           final text = _texts[field.key]!.text;
           if (text.isNotEmpty) {
             secrets[field.key] = text;
+          }
+        case FieldType.privateKey:
+          final key = _keys[field.key]!;
+          if (key.isNotEmpty) {
+            secrets[field.key] = key;
           }
         case FieldType.text || FieldType.url || FieldType.number:
           final text = _texts[field.key]!.text.trim();
@@ -219,9 +236,145 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
     Navigator.of(context).pop(edited);
   }
 
+  /// Takes a private key that was pasted or read from a file.
+  void _takeKey(DestinationField field, String? text) {
+    if (text == null || !looksLikeSshKey(text)) {
+      setState(() {
+        _checked = null;
+        _problem = 'That is no private key. A private key begins with "-----BEGIN … PRIVATE KEY-----".';
+      });
+      return;
+    }
+    setState(() {
+      _keys[field.key] = text.trim();
+      _problem = null;
+    });
+  }
+
+  Future<void> _pasteKey(DestinationField field) async {
+    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+    if (mounted) {
+      _takeKey(field, clip?.text);
+    }
+  }
+
+  Future<void> _loadKey(DestinationField field) async {
+    try {
+      final file = await openFile(confirmButtonText: 'Take');
+      if (file == null || !mounted) {
+        return;
+      }
+      // A key is a few lines of text: what is much longer is something else.
+      _takeKey(field, await file.length() > 64 * 1024 ? null : await file.readAsString());
+    } on Object catch (error) {
+      if (mounted) {
+        setState(() => _problem = 'The file cannot be read: $error');
+      }
+    }
+  }
+
+  Widget _keyField(DestinationField field) {
+    final theme = Theme.of(context);
+    final key = _keys[field.key]!;
+    final passphrase = _texts['passphrase']?.text ?? '';
+    final public = key.isEmpty ? null : sshPublicKey(key, passphrase: passphrase);
+    final desktop = !Platform.isAndroid && !Platform.isIOS;
+    return Card.outlined(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.key_outlined),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    key.isEmpty ? 'No key: sign in with the password' : 'Signs in with a key',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+            if (field.helper != null) ...[
+              const SizedBox(height: 8),
+              Text(field.helper!, style: theme.textTheme.bodySmall),
+            ],
+            if (public != null) ...[
+              const SizedBox(height: 12),
+              SelectableText(public, style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace')),
+            ] else if (key.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                sshKeyIsLocked(key)
+                    ? (passphrase.isEmpty
+                          ? 'The key is locked with a passphrase. Enter it below.'
+                          : 'The passphrase does not unlock the key.')
+                    : 'The key cannot be read.',
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (public != null)
+                  FilledButton.tonalIcon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: public));
+                      if (mounted) {
+                        setState(() {
+                          _problem = null;
+                          _checked =
+                              'The public key is copied. Add it to .ssh/authorized_keys on the machine.';
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('Copy public key'),
+                  ),
+                if (key.isEmpty)
+                  FilledButton.tonalIcon(
+                    onPressed: () => setState(() {
+                      _keys[field.key] = newSshKey();
+                      _problem = null;
+                    }),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Create a key'),
+                  ),
+                if (key.isEmpty)
+                  TextButton.icon(
+                    onPressed: () => _pasteKey(field),
+                    icon: const Icon(Icons.content_paste),
+                    label: const Text('Paste'),
+                  ),
+                if (key.isEmpty && desktop)
+                  TextButton.icon(
+                    onPressed: () => _loadKey(field),
+                    icon: const Icon(Icons.file_open_outlined),
+                    label: const Text('From a file'),
+                  ),
+                if (key.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: () => setState(() => _keys[field.key] = ''),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Remove'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _field(DestinationField field) {
     final label = field.optional ? '${field.label} (optional)' : field.label;
     switch (field.type) {
+      case FieldType.privateKey:
+        return _keyField(field);
       case FieldType.folder:
         return Card.outlined(
           margin: EdgeInsets.zero,
@@ -249,7 +402,9 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
         final hidden = secret && !_shown.contains(field.key);
         return TextField(
           controller: _texts[field.key],
-          onChanged: secret || _kind.linkHelp == null
+          onChanged: secret
+              ? (_) => setState(() {})
+              : _kind.linkHelp == null
               ? null
               : (text) {
                   // A connect link pasted into a field stands for all the settings. A link that
