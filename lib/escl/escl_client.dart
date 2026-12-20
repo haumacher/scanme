@@ -28,6 +28,7 @@ class ScannerCapabilities {
     required this.documentFormats,
     required this.maxWidth,
     required this.maxHeight,
+    this.duplex = false,
   });
 
   /// The name of the device, for example "Brother ADS-1700W".
@@ -51,6 +52,9 @@ class ScannerCapabilities {
   /// The height of the largest page in 1/300 inch, if the device reports it.
   final int? maxHeight;
 
+  /// Whether the feeder can scan both sides of a sheet.
+  final bool duplex;
+
   /// Reads the answer of the scanner to `ScannerCapabilities`.
   factory ScannerCapabilities.parse(String xml) {
     final root = XmlDocument.parse(xml).rootElement;
@@ -72,6 +76,7 @@ class ScannerCapabilities {
       documentFormats: {..._texts(root, 'DocumentFormat'), ..._texts(root, 'DocumentFormatExt')},
       maxWidth: _max(root, 'MaxWidth'),
       maxHeight: _max(root, 'MaxHeight'),
+      duplex: _all(root, 'AdfDuplexInputCaps').isNotEmpty,
     );
   }
 

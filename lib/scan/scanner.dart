@@ -5,8 +5,10 @@ import 'dart:io';
 import '../escl/escl_client.dart';
 import '../wsd/wsd_client.dart';
 import '../wsd/wsd_discovery.dart';
+import 'scan_mode.dart';
 
 export '../escl/escl_client.dart' show ScanSource;
+export 'scan_mode.dart';
 
 /// A device that turns paper into pictures, whatever way it is reached.
 abstract class Scanner {
@@ -20,7 +22,15 @@ abstract class Scanner {
   ///
   /// From the glass plate that is one page, from the feeder all pages lying in it. Cancelling the
   /// subscription cancels the scan.
-  Stream<Uint8List> scan(ScanSource source, {int resolution = 300});
+  ///
+  /// [mode] and [duplex] are followed as far as the scanner and the way it is reached allow, and
+  /// ignored otherwise.
+  Stream<Uint8List> scan(
+    ScanSource source, {
+    int resolution = 300,
+    ScanMode mode = ScanMode.color,
+    bool duplex = false,
+  });
 }
 
 /// A network scanner speaking eSCL (AirScan).
@@ -37,11 +47,22 @@ class EsclScanner implements Scanner {
   String get kind => 'eSCL';
 
   @override
-  Stream<Uint8List> scan(ScanSource source, {int resolution = 300}) async* {
+  Stream<Uint8List> scan(
+    ScanSource source, {
+    int resolution = 300,
+    ScanMode mode = ScanMode.color,
+    bool duplex = false,
+  }) async* {
     final client = EsclClient(baseUri);
     try {
       final capabilities = await client.capabilities();
-      final settings = ScanSettings(source: source, resolution: resolution);
+      final settings = ScanSettings(
+        source: source,
+        resolution: resolution,
+        // A mode the scanner does not have is refused by it: color is what every scanner has.
+        colorMode: capabilities.colorModes.contains(mode.esclName) ? mode.esclName : 'RGB24',
+        duplex: duplex && source == ScanSource.feeder && capabilities.duplex,
+      );
       yield* client.scan(settings.fitting(capabilities));
     } finally {
       client.close();
@@ -63,10 +84,15 @@ class WsdScanner implements Scanner {
   String get kind => 'WSD';
 
   @override
-  Stream<Uint8List> scan(ScanSource source, {int resolution = 300}) async* {
+  Stream<Uint8List> scan(
+    ScanSource source, {
+    int resolution = 300,
+    ScanMode mode = ScanMode.color,
+    bool duplex = false,
+  }) async* {
     final client = WsdClient(serviceUri);
     try {
-      yield* client.scan(source, resolution: resolution);
+      yield* client.scan(source, resolution: resolution, mode: mode);
     } finally {
       client.close();
     }

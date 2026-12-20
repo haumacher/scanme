@@ -71,6 +71,19 @@ class SaneScanner implements Scanner {
   @override
   String get kind => 'SANE';
 
+  /// How devices name a source that is a document feeder: "ADF", "Automatic Document Feeder".
+  static final feederSource = RegExp('adf|feeder', caseSensitive: false);
+
+  /// How devices name a feeder that scans both sides of a sheet: "ADF Duplex".
+  static final duplexSource = RegExp('duplex', caseSensitive: false);
+
+  /// The names SANE devices give the color modes.
+  static const _modes = {
+    ScanMode.color: ['Color'],
+    ScanMode.gray: ['Gray', 'Grayscale'],
+    ScanMode.lineart: ['Lineart', 'Black & White'],
+  };
+
   /// Whether scanning through SANE is possible on this machine at all.
   static bool get supported => Platform.isLinux;
 
@@ -101,8 +114,10 @@ class SaneScanner implements Scanner {
     String device,
     Map<String, SaneOption> options,
     ScanSource source,
-    int resolution,
-  ) {
+    int resolution, {
+    ScanMode mode = ScanMode.color,
+    bool duplex = false,
+  }) {
     final arguments = ['-d', device, '--format=jpeg'];
 
     final resolutions = options['resolution'];
@@ -110,15 +125,18 @@ class SaneScanner implements Scanner {
       arguments.add('--resolution=${resolutions.nearest(resolution)}');
     }
     final modes = options['mode']?.choices ?? const [];
-    if (modes.contains('Color')) {
-      arguments.add('--mode=Color');
+    // The wanted mode if the device has it, color otherwise.
+    final wantedMode = [..._modes[mode]!, 'Color'].where(modes.contains).firstOrNull;
+    if (wantedMode != null) {
+      arguments.add('--mode=$wantedMode');
     }
     // Devices name their sources as they like: "ADF", "Automatic Document Feeder", "Flatbed".
     final sources = options['source']?.choices ?? const [];
-    final feeder = RegExp('adf|feeder', caseSensitive: false);
-    final wanted = sources.where((s) => feeder.hasMatch(s) == (source == ScanSource.feeder));
+    final wanted = sources.where((s) => feederSource.hasMatch(s) == (source == ScanSource.feeder)).toList();
+    // A feeder that scans both sides is a source of its own.
+    final bothSides = wanted.where((s) => duplexSource.hasMatch(s) == duplex);
     if (wanted.isNotEmpty) {
-      arguments.add('--source=${wanted.first}');
+      arguments.add('--source=${bothSides.firstOrNull ?? wanted.first}');
     } else if (source == ScanSource.feeder) {
       throw SaneException('The scanner has no document feeder');
     }
@@ -126,7 +144,12 @@ class SaneScanner implements Scanner {
   }
 
   @override
-  Stream<Uint8List> scan(ScanSource source, {int resolution = 300}) async* {
+  Stream<Uint8List> scan(
+    ScanSource source, {
+    int resolution = 300,
+    ScanMode mode = ScanMode.color,
+    bool duplex = false,
+  }) async* {
     final help = await Process.run(command, ['-d', device, '-A']);
     if (help.exitCode != 0) {
       throw SaneException(_message(help.stderr as String));
@@ -136,6 +159,8 @@ class SaneScanner implements Scanner {
       SaneOption.parse(help.stdout as String),
       source,
       resolution,
+      mode: mode,
+      duplex: duplex,
     );
 
     if (source == ScanSource.platen) {

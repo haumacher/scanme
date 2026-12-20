@@ -7,6 +7,8 @@ import 'escl/scanner_discovery.dart';
 import 'scan/camera_scanner.dart';
 import 'scan/sane_scanner.dart';
 import 'scan/scanner.dart';
+import 'ui/inbox_controller.dart';
+import 'ui/inbox_widgets.dart';
 import 'wsd/wsd_discovery.dart';
 
 void main() {
@@ -29,7 +31,7 @@ class ScanMeApp extends StatelessWidget {
   }
 }
 
-/// Chooses a scanner, scans and shows the pages.
+/// Chooses a scanner, scans, shows the pages and hands them in to a document application.
 class ScanPage extends StatefulWidget {
   const ScanPage({super.key});
 
@@ -55,23 +57,41 @@ class _ScanPageState extends State<ScanPage> {
 
   bool _connecting = false;
 
+  /// The talk with the document applications ScanMe is connected to.
+  final _inbox = InboxController();
+  StreamSubscription<String>? _links;
+
+  /// What the application made of the pages shown, once they were handed in.
+  String? _handedIn;
+
   bool get _scanning => _scan != null;
+
+  /// The scanners this device reaches at the moment.
+  List<Scanner> get _scanners => [
+    if (CameraScanner.supported) const CameraScanner(),
+    ..._local,
+    ..._network,
+    ..._wsd,
+  ];
 
   @override
   void initState() {
     super.initState();
     _found = _discovery.scanners.listen((scanners) {
       setState(() => _network = [for (final s in scanners) EsclScanner(s.name, s.baseUri)]);
+      _inbox.setScanners(_scanners);
     });
     SaneScanner.list().then((scanners) {
       if (mounted) {
         setState(() => _local = scanners);
+        _inbox.setScanners(_scanners);
       }
     });
     WsdDiscovery.find()
         .then((scanners) {
           if (mounted) {
             setState(() => _wsd = [for (final s in scanners) WsdScanner(s.name, s.serviceUri)]);
+            _inbox.setScanners(_scanners);
           }
         })
         .catchError((Object error) {
@@ -82,12 +102,31 @@ class _ScanPageState extends State<ScanPage> {
       // Without discovery the address can still be typed in.
       debugPrint('Scanner discovery failed: $error');
     });
+
+    // The document application learns the scanners of this device and may ask for scans.
+    _inbox.isBusy = () => _scanning || _connecting;
+    _inbox.setScanners(_scanners);
+    _inbox.init();
+    _links = listenForConnectLinks((link) {
+      if (mounted) {
+        openConnections(context, _inbox, link: link);
+      }
+    });
+  }
+
+  Future<void> _send() async {
+    final handedIn = await sendPages(context, _inbox, _pages);
+    if (handedIn != null && mounted) {
+      setState(() => _handedIn = handedIn);
+    }
   }
 
   @override
   void dispose() {
     _scan?.cancel();
     _found?.cancel();
+    _links?.cancel();
+    _inbox.dispose();
     _discovery.stop();
     _address.dispose();
     super.dispose();
@@ -95,6 +134,10 @@ class _ScanPageState extends State<ScanPage> {
 
   Future<void> _start() async {
     if (_scanning || _connecting) {
+      return;
+    }
+    if (_inbox.job != null) {
+      setState(() => _error = 'A scan for a document application is running. Wait until it is done.');
       return;
     }
     // An address typed in wins over a scanner chosen from the list.
@@ -120,6 +163,7 @@ class _ScanPageState extends State<ScanPage> {
       return;
     }
     setState(() {
+      _handedIn = null;
       _error = null;
       _pages.clear();
     });
@@ -154,11 +198,18 @@ class _ScanPageState extends State<ScanPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scanners = [if (CameraScanner.supported) const CameraScanner(), ..._local, ..._network, ..._wsd];
+    final scanners = _scanners;
     final address = _address.text.trim();
     final usesCamera = address.isEmpty && _selected is CameraScanner;
     return Scaffold(
-      appBar: AppBar(title: const Text('ScanMe')),
+      appBar: AppBar(
+        title: const Text('ScanMe'),
+        actions: [
+          if (_pages.isNotEmpty && !_scanning)
+            TextButton.icon(onPressed: _send, icon: const Icon(Icons.send), label: const Text('Send')),
+          InboxButton(inbox: _inbox),
+        ],
+      ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -210,6 +261,12 @@ class _ScanPageState extends State<ScanPage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+              ),
+            JobBanner(inbox: _inbox),
+            if (_handedIn != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(_handedIn!, style: TextStyle(color: theme.colorScheme.primary)),
               ),
             Expanded(
               child: _pages.isEmpty

@@ -23,9 +23,14 @@ class CameraScanner implements Scanner {
 
   /// The pages the user has taken, none if the user has left the camera without a page.
   ///
-  /// [source] and [resolution] have no meaning for a camera.
+  /// [source], [resolution], [mode] and [duplex] have no meaning for a camera.
   @override
-  Stream<Uint8List> scan(ScanSource source, {int resolution = 300}) async* {
+  Stream<Uint8List> scan(
+    ScanSource source, {
+    int resolution = 300,
+    ScanMode mode = ScanMode.color,
+    bool duplex = false,
+  }) async* {
     final result = await CunningDocumentScanner.scanDocuments(
       scannerSource: ScannerSource.cameraAndGallery,
       iosScannerOptions: IosScannerOptions(imageFormat: IosImageFormat.jpg, jpgCompressionQuality: 0.8),

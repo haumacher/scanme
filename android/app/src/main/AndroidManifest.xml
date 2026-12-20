@@ -7,7 +7,8 @@
     <!-- Scanning with the camera of the phone. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
-    <!-- Scanners offer eSCL over plain HTTP. The server must only be talked to over HTTPS. -->
+    <!-- Scanners offer eSCL over plain HTTP. A document application is talked to over
+         HTTPS; plain HTTP is taken only for one in the local network, and only if typed in so. -->
     <application
         android:usesCleartextTraffic="true"
         android:label="ScanMe"
@@ -34,6 +35,16 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- The connect link of a document application, scanme://connect?url=...&token=...,
+                 also scanned as QR code with the camera app. The package app_links hands it to
+                 the application; Flutter must not take it for a route. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="scanme" android:host="connect"/>
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
@@ -50,6 +61,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Opening the browser for signing in at a document application. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
         </intent>
     </queries>
 </manifest>

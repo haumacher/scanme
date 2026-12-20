@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
 import '../escl/escl_client.dart' show ScanSource;
+import '../scan/scan_mode.dart';
 import 'soap.dart';
 
 /// What one source of a WSD scanner can do.
@@ -164,7 +165,14 @@ class WsdClient {
   }
 
   /// The ticket that describes a scan of an A4 page, cut down to what the scanner can take.
-  static String ticket(WsdCapabilities capabilities, ScanSource source, int resolution) {
+  ///
+  /// The [mode] is taken if the scanner offers it, color otherwise.
+  static String ticket(
+    WsdCapabilities capabilities,
+    ScanSource source,
+    int resolution, {
+    ScanMode mode = ScanMode.color,
+  }) {
     final format = capabilities.jpegFormat;
     if (format == null) {
       throw WsdException('The scanner delivers no JPEG pictures');
@@ -181,7 +189,12 @@ class WsdClient {
     final dpi = limits.resolutions.isEmpty
         ? resolution
         : limits.resolutions.reduce((a, b) => (a - resolution).abs() <= (b - resolution).abs() ? a : b);
-    final color = limits.colors.isEmpty || limits.colors.contains('RGB24') ? 'RGB24' : limits.colors.first;
+    // WSD names the color modes as eSCL does.
+    final color = limits.colors.contains(mode.esclName)
+        ? mode.esclName
+        : limits.colors.isEmpty || limits.colors.contains('RGB24')
+        ? 'RGB24'
+        : limits.colors.first;
 
     return '<sca:ScanTicket>'
         '<sca:JobDescription>'
@@ -216,8 +229,8 @@ class WsdClient {
   ///
   /// From the glass plate that is one page, from the feeder all pages lying in it. Cancelling the
   /// subscription cancels the scan.
-  Stream<Uint8List> scan(ScanSource source, {int resolution = 300}) async* {
-    final ticket = WsdClient.ticket(await capabilities(), source, resolution);
+  Stream<Uint8List> scan(ScanSource source, {int resolution = 300, ScanMode mode = ScanMode.color}) async* {
+    final ticket = WsdClient.ticket(await capabilities(), source, resolution, mode: mode);
     final created = await _call(
       'CreateScanJob',
       '<sca:CreateScanJobRequest>$ticket</sca:CreateScanJobRequest>',
