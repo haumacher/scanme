@@ -1,4 +1,5 @@
 import '../scan/camera_scanner.dart';
+import '../scan/page_processing.dart';
 import '../scan/scanner.dart';
 import '../scan/scanner_json.dart';
 
@@ -13,8 +14,10 @@ class ScanProfile {
     required this.scanner,
     this.options = const ScanOptions(),
     this.trim = false,
+    bool? straighten,
     bool? cleanEdges,
-  }) : cleanEdges = cleanEdges ?? scanner is CameraScanner;
+  }) : straighten = straighten ?? scanner is! CameraScanner,
+       cleanEdges = cleanEdges ?? scanner is CameraScanner;
 
   /// A profile for [scanner] that has not been kept yet.
   factory ScanProfile.of(Scanner scanner, {String? name}) =>
@@ -31,12 +34,20 @@ class ScanProfile {
   /// Whether the empty glass around what stands out is cut away after the scan.
   final bool trim;
 
+  /// Whether a paper lying askew on the glass is turned upright after the scan. A camera does
+  /// that itself, so this is the rule for every other scanner.
+  final bool straighten;
+
   /// Whether dark rims are painted in the color of the paper after the scan. A camera leaves
   /// them where it has not cut the page out exactly, so that is the rule for a camera.
   final bool cleanEdges;
 
   /// Whether the settings mean something for the scanner. A camera frames the paper itself.
   bool get hasOptions => scanner is! CameraScanner;
+
+  /// What is done to a page after the scan with this profile.
+  PageProcessing get processing =>
+      PageProcessing(straighten: straighten && hasOptions, trim: trim && hasOptions, cleanEdges: cleanEdges);
 
   /// The settings in a few words.
   String get summary {
@@ -48,6 +59,7 @@ class ScanProfile {
       options.color == ScanColor.gray ? 'Gray' : 'Color',
       '${options.resolution} dpi',
       options.paper?.name ?? 'Whole glass',
+      if (straighten) 'straightened',
       if (trim) 'trimmed',
       if (cleanEdges) 'fills dark rims',
     ].join(' · ');
@@ -59,6 +71,7 @@ class ScanProfile {
     Scanner? scanner,
     ScanOptions? options,
     bool? trim,
+    bool? straighten,
     bool? cleanEdges,
   }) => ScanProfile(
     id: id ?? this.id,
@@ -66,6 +79,7 @@ class ScanProfile {
     scanner: scanner ?? this.scanner,
     options: options ?? this.options,
     trim: trim ?? this.trim,
+    straighten: straighten ?? this.straighten,
     cleanEdges: cleanEdges ?? this.cleanEdges,
   );
 
@@ -75,6 +89,7 @@ class ScanProfile {
     'scanner': scanner.toJson(),
     'options': options.toJson(),
     'trim': trim,
+    'straighten': straighten,
     'cleanEdges': cleanEdges,
   };
 
@@ -90,6 +105,7 @@ class ScanProfile {
       scanner: scanner,
       options: ScanOptions.fromJson((json['options'] as Map).cast<String, Object?>()),
       trim: json['trim'] as bool? ?? false,
+      straighten: json['straighten'] as bool?,
       cleanEdges: json['cleanEdges'] as bool?,
     );
   }

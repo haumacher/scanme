@@ -31,11 +31,13 @@ color or gray, resolution, paper size). The same scanner can be set up several t
 once in gray for letters and once in color for photos, and the profile to scan with is chosen
 from a menu.
 
-Two things can be done to a page after the scan:
+Three things can be done to a page after the scan:
 
+- **Straighten** turns a paper that lies askew on the glass upright, by up to 45 degrees. The
+  angle is found from the lines of the text and the edges of the sheet. It cannot tell top from
+  bottom: a paper lying upside down stays upside down.
 - **Trim to the paper** cuts the empty glass away, for a receipt that is smaller than the paper
-  size. What counts is everything that stands out from the lid of the scanner. The page is not
-  turned: a paper lying askew stays askew.
+  size. What counts is everything that stands out from the lid of the scanner.
 - **Fill dark rims** paints what is left of a dark background along the edges in the color of
   the paper beside it. That is meant for the camera, which does not cut a page out exactly.
 

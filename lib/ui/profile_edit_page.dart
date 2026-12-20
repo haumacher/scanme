@@ -26,6 +26,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
   late int _resolution = widget.profile.options.resolution;
   late PaperSize? _paper = widget.profile.options.paper;
   late bool _trim = widget.profile.trim;
+  late bool _straighten = widget.profile.straighten;
   late bool _cleanEdges = widget.profile.cleanEdges;
 
   @override
@@ -39,6 +40,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     scanner: _scanner,
     options: ScanOptions(source: _source, resolution: _resolution, color: _color, paper: _paper),
     trim: _trim,
+    straighten: _straighten,
     cleanEdges: _cleanEdges,
   );
 
@@ -161,6 +163,15 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
               onSelected: (value) => setState(() => _paper = value),
             ),
             const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Straighten'),
+              subtitle: const Text(
+                'Turns a paper that lies askew on the glass upright. It cannot tell top from bottom.',
+              ),
+              value: _straighten,
+              onChanged: (value) => setState(() => _straighten = value),
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Trim to the paper'),

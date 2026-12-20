@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:scanme/escl/escl_client.dart';
@@ -23,9 +25,9 @@ void main() {
 
     expect(read.map((p) => p.name), ['Letters', 'Photos']);
     expect((read.first.scanner as WsdScanner).serviceUri, scanner.serviceUri);
-    expect(read.first.summary, 'Glass · Gray · 200 dpi · Whole glass · trimmed');
+    expect(read.first.summary, 'Glass · Gray · 200 dpi · Whole glass · straightened · trimmed');
     expect(read.first.cleanEdges, isFalse);
-    expect(read.last.summary, 'Glass · Color · 300 dpi · A4');
+    expect(read.last.summary, 'Glass · Color · 300 dpi · A4 · straightened');
   });
 
   test('leaves out a profile whose scanner is unknown', () {
@@ -85,6 +87,62 @@ void main() {
       final full = page();
       img.fillRect(full, x1: 30, y1: 30, x2: 970, y2: 1370, color: img.ColorRgb8(20, 20, 20));
       expect(contentBox(full), isNull);
+    });
+  });
+
+  group('straightening', () {
+    /// A page with lines of text on a paper lying askew by [degrees].
+    img.Image askew(double degrees) {
+      final page = img.fill(img.Image(width: 1000, height: 1400), color: img.ColorRgb8(250, 250, 250));
+      final sine = math.sin(degrees * math.pi / 180);
+      final cosine = math.cos(degrees * math.pi / 180);
+      for (var line = 0; line < 12; line++) {
+        // Each line runs 400 points from its start, 40 points below the line before.
+        final startX = 300 - line * 40 * sine;
+        final startY = 400 + line * 40 * cosine;
+        img.drawLine(
+          page,
+          x1: startX.round(),
+          y1: startY.round(),
+          x2: (startX + 400 * cosine).round(),
+          y2: (startY + 400 * sine).round(),
+          color: img.ColorRgb8(20, 20, 20),
+          thickness: 6,
+        );
+      }
+      return page;
+    }
+
+    test('finds the angle a paper lies askew by', () {
+      expect(PageContent.of(askew(7)).skew, closeTo(7, 0.3));
+      expect(PageContent.of(askew(-12.5)).skew, closeTo(-12.5, 0.3));
+      expect(PageContent.of(askew(0)).skew, closeTo(0, 0.1));
+    });
+
+    test('leaves a page without lines as it lies', () {
+      final page = img.fill(img.Image(width: 1000, height: 1400), color: img.ColorRgb8(250, 250, 250));
+      img.fillCircle(page, x: 500, y: 700, radius: 300, color: img.ColorRgb8(20, 20, 20));
+
+      expect(PageContent.of(page).skew, 0);
+    });
+
+    test('turns the paper upright and cuts it out', () {
+      final page = askew(7);
+      final upright = PageContent.of(page).straightened(page, 7, trim: true);
+
+      // 400 points of line and 11 times 40 points between the lines, with the margin around.
+      expect(upright.width, inInclusiveRange(420, 450));
+      expect(upright.height, inInclusiveRange(460, 500));
+      expect(PageContent.of(upright).skew.abs(), lessThan(0.3));
+    });
+
+    test('keeps the size of a page that is not cut', () {
+      final page = askew(7);
+      final upright = PageContent.of(page).straightened(page, 7, trim: false);
+
+      expect((upright.width, upright.height), (1000, 1400));
+      // A corner that came into view by turning has the color of the lid.
+      expect(upright.getPixel(0, 0).r, 250);
     });
   });
 

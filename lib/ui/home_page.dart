@@ -52,9 +52,9 @@ class _HomePageState extends State<HomePage> {
     }
 
     var pages = profile.scanner.scan(profile.options);
-    final trim = profile.trim && profile.hasOptions;
-    if (trim || profile.cleanEdges) {
-      pages = pages.asyncMap((page) => processPage(page, trim: trim, cleanEdges: profile.cleanEdges));
+    final processing = profile.processing;
+    if (!processing.isNothing) {
+      pages = pages.asyncMap((page) => processPage(page, processing));
     }
     setState(() {
       _error = null;
