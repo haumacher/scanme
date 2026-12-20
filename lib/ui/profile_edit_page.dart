@@ -186,8 +186,8 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                'For a scanner the paper always lies the same wrong way on: the pages arrive turned, '
-                'also where they are sent without being looked at.',
+                'For a scanner the paper always lies the same wrong way on. A single page is turned '
+                'with the buttons above it.',
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -220,7 +220,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
             value: _cleanEdges,
             onChanged: (value) => setState(() => _cleanEdges = value),
           ),
-          const _Label('Send the scans to'),
+          const _Label('Send documents to'),
           ListenableBuilder(
             listenable: Listenable.merge([widget.destinations]),
             builder: (context, _) {
@@ -236,9 +236,8 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
                   helperText:
-                      'With a fixed place, a scan goes there as soon as it is done. '
-                      'With "Ask every time" the question comes after the scan, together with the pages, '
-                      'which can be turned there.',
+                      'Where a document goes when you press Done. With "Ask every time" you are asked '
+                      'at that moment.',
                   helperMaxLines: 4,
                 ),
                 items: [

@@ -45,7 +45,7 @@ class _HomePageState extends State<HomePage> {
   /// The destinations scans can be sent to, `null` until they are read.
   DestinationStore? _destinations;
 
-  /// What became of the pages shown, once they were handed in or sent.
+  /// What became of the last document, once it was handed in or sent.
   String? _handedIn;
 
   bool get _scanning => _scan != null;
@@ -123,50 +123,23 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// Hands the pages shown in to the application connected, turned as the user turned them.
-  Future<void> _send() async {
+  /// Answers what became of them, `null` if they were not handed in.
+  Future<String?> _send() async {
     final pages = [for (final page in _pages) await page.rendered()];
     if (!mounted) {
-      return;
+      return null;
     }
-    final handedIn = await sendPages(context, _inbox, pages);
-    if (handedIn != null && mounted) {
-      setState(() => _handedIn = handedIn);
-    }
+    return sendPages(context, _inbox, pages);
   }
 
-  /// Sends the pages shown to a destination.
-  Future<void> _sendTo(Destination destination) async {
+  /// Sends the pages shown to a destination. Answers where they are now, `null` if they were
+  /// not sent.
+  Future<String?> _sendTo(Destination destination) async {
     final store = _destinations;
     if (store == null) {
-      return;
+      return null;
     }
-    final sent = await deliverPages(
-      context,
-      store,
-      destination,
-      _pages,
-      profile: widget.store.selected?.name ?? '',
-    );
-    if (sent != null && mounted) {
-      setState(() => _handedIn = sent);
-    }
-  }
-
-  /// Sends the pages of a scan that is done to the place its profile names, if that place is
-  /// still there.
-  ///
-  /// A profile that names no place, or one that is gone, has the user asked where to.
-  void _sendAtOnce(ScanProfile profile) {
-    if (profile.destination == ScanProfile.toApplication && _inbox.active != null) {
-      _send();
-      return;
-    }
-    final destination = _destinations?.byId(profile.destination);
-    if (destination != null && (destinationKind(destination.kind)?.supported ?? false)) {
-      _sendTo(destination);
-      return;
-    }
-    _askWhereTo();
+    return deliverPages(context, store, destination, _pages, profile: widget.store.selected?.name ?? '');
   }
 
   /// The destinations that can be used on this device.
@@ -175,15 +148,36 @@ class _HomePageState extends State<HomePage> {
       if (destinationKind(destination.kind)?.supported ?? false) destination,
   ];
 
-  /// Asks where the pages shown are to go, and sends them there. Closing the question leaves
-  /// the pages to be looked at and turned; Send asks again.
-  Future<void> _askWhereTo() async {
-    final application = _inbox.active?.application;
-    final destinations = _usableDestinations;
-    if (application == null && destinations.isEmpty) {
-      // Nothing to choose from: Send leads to setting a place up.
+  /// Closes the document on the screen: its pages go to the place the profile names, or the
+  /// user is asked where to at this moment. Once they have arrived, the screen is free for the
+  /// next document; if they have not, the pages stay.
+  Future<void> _done() async {
+    final profile = widget.store.selected;
+    if (profile == null || _pages.isEmpty || _scanning) {
       return;
     }
+    final String? sent;
+    final destination = _destinations?.byId(profile.destination);
+    if (profile.destination == ScanProfile.toApplication && _inbox.active != null) {
+      sent = await _send();
+    } else if (destination != null && (destinationKind(destination.kind)?.supported ?? false)) {
+      sent = await _sendTo(destination);
+    } else {
+      sent = await _askWhereTo();
+    }
+    if (sent != null && mounted) {
+      setState(() {
+        _handedIn = sent;
+        _pages.clear();
+      });
+    }
+  }
+
+  /// Asks where the pages shown are to go, and sends them there. Answers where they are now,
+  /// `null` if they were not sent.
+  Future<String?> _askWhereTo() async {
+    final application = _inbox.active?.application;
+    final destinations = _usableDestinations;
     final chosen = await showModalBottomSheet<Object>(
       context: context,
       showDragHandle: true,
@@ -192,19 +186,9 @@ class _HomePageState extends State<HomePage> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            // The pages are turned here, before they leave.
-            StatefulBuilder(
-              builder: (context, setSheetState) => _PageStrip(
-                _pages,
-                onTurn: (index, {required clockwise}) {
-                  setState(() => _pages[index] = _pages[index].turned(clockwise: clockwise));
-                  setSheetState(() {});
-                },
-              ),
-            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text('Send the scan to', style: Theme.of(context).textTheme.titleMedium),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Where to?', style: Theme.of(context).textTheme.titleMedium),
             ),
             if (application != null)
               ListTile(
@@ -223,18 +207,57 @@ class _HomePageState extends State<HomePage> {
                 ),
                 onTap: () => Navigator.pop(context, destination),
               ),
+            if (application == null && destinations.isEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text('There is no place to send a document to yet.'),
+              ),
+            const Divider(height: 8),
+            if (application == null)
+              ListTile(
+                leading: const Icon(Icons.cloud_off_outlined),
+                title: const Text('Connect an application…'),
+                onTap: () => Navigator.pop(context, _connect),
+              ),
+            ListTile(
+              leading: const Icon(Icons.outbox_outlined),
+              title: const Text('Set up destinations…'),
+              enabled: _destinations != null,
+              onTap: () => Navigator.pop(context, _setUp),
+            ),
           ],
         ),
       ),
     );
     if (!mounted) {
-      return;
+      return null;
     }
     if (chosen is Destination) {
-      await _sendTo(chosen);
-    } else if (chosen == ScanProfile.toApplication) {
-      await _send();
+      return _sendTo(chosen);
     }
+    if (chosen == ScanProfile.toApplication) {
+      return _send();
+    }
+    if (chosen == _connect) {
+      await openConnections(context, _inbox);
+    } else if (chosen == _setUp) {
+      _openDestinations();
+    }
+    return null;
+  }
+
+  static const _connect = #connect;
+  static const _setUp = #setUp;
+
+  /// What Done does with the document of a profile.
+  String _doneTooltip(ScanProfile profile) {
+    final destination = _destinations?.byId(profile.destination);
+    if (profile.destination == ScanProfile.toApplication && _inbox.active != null) {
+      return 'Send the document to ${_inbox.active!.application}';
+    }
+    return destination == null
+        ? 'Close the document and choose where it goes'
+        : 'Send the document to ${destination.name}';
   }
 
   void _openDestinations() {
@@ -263,9 +286,6 @@ class _HomePageState extends State<HomePage> {
           _scan = null;
           _error = error?.toString();
         });
-        if (error == null && _pages.isNotEmpty) {
-          _sendAtOnce(profile);
-        }
       }
     }
 
@@ -279,8 +299,8 @@ class _HomePageState extends State<HomePage> {
     });
     setState(() {
       _error = null;
+      // The pages join those on the screen: a document is closed with Done, not with a scan.
       _handedIn = null;
-      _pages.clear();
       _scan = pages.listen(
         (page) => setState(() => _pages.add(page)),
         onError: (Object error, StackTrace stack) => done(error, stack),
@@ -324,16 +344,6 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             actions: [
-              if (_pages.isNotEmpty && !_scanning)
-                _SendButton(
-                  profile: profile,
-                  inbox: _inbox,
-                  destinations: _destinations,
-                  onApplication: _send,
-                  onDestination: _sendTo,
-                  onAsk: _askWhereTo,
-                  onSetUp: _openDestinations,
-                ),
               InboxButton(inbox: _inbox),
               IconButton(onPressed: _openProfiles, icon: const Icon(Icons.tune), tooltip: 'Set up scanners'),
               const SizedBox(width: 4),
@@ -382,12 +392,14 @@ class _HomePageState extends State<HomePage> {
                             onTurn: (index, {required clockwise}) {
                               setState(() => _pages[index] = _pages[index].turned(clockwise: clockwise));
                             },
+                            onRemove: _scanning ? null : (index) => setState(() => _pages.removeAt(index)),
                           ),
                   ),
                 ],
               ),
             ),
           ),
+          floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
           floatingActionButton: profile == null
               ? null
               : _scanning
@@ -396,10 +408,34 @@ class _HomePageState extends State<HomePage> {
                   icon: const Icon(Icons.stop),
                   label: const Text('Cancel'),
                 )
-              : FloatingActionButton.extended(
+              : _pages.isEmpty
+              ? FloatingActionButton.extended(
                   onPressed: _start,
                   icon: const Icon(Icons.document_scanner_outlined),
                   label: const Text('Scan'),
+                )
+              // A document is on the screen: one more page, or done with it.
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FloatingActionButton.extended(
+                      heroTag: 'add',
+                      onPressed: _start,
+                      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      foregroundColor: Theme.of(context).colorScheme.onSurface,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Page'),
+                      tooltip: 'Scan a further page of this document',
+                    ),
+                    const SizedBox(width: 12),
+                    FloatingActionButton.extended(
+                      heroTag: 'done',
+                      onPressed: _done,
+                      icon: const Icon(Icons.check),
+                      label: const Text('Done'),
+                      tooltip: _doneTooltip(profile),
+                    ),
+                  ],
                 ),
         );
       },
@@ -476,161 +512,6 @@ class _ProfileMenu extends StatelessWidget {
             onTap: () => controller.isOpen ? controller.close() : controller.open(),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// The button that sends the pages shown.
-///
-/// A profile that says where its scans go sends them there at once. Otherwise the button shows
-/// the pages and asks where to; as long as there is no place to send to, it leads to setting
-/// one up.
-class _SendButton extends StatelessWidget {
-  const _SendButton({
-    required this.profile,
-    required this.inbox,
-    required this.destinations,
-    required this.onApplication,
-    required this.onDestination,
-    required this.onAsk,
-    required this.onSetUp,
-  });
-
-  final ScanProfile? profile;
-  final InboxController inbox;
-  final DestinationStore? destinations;
-  final VoidCallback onApplication;
-  final void Function(Destination destination) onDestination;
-
-  /// Shows the pages and asks where they are to go.
-  final VoidCallback onAsk;
-  final VoidCallback onSetUp;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([inbox, destinations]),
-    builder: (context, _) {
-      final application = inbox.active?.application;
-      final usable = [
-        for (final destination in destinations?.destinations ?? const <Destination>[])
-          if (destinationKind(destination.kind)?.supported ?? false) destination,
-      ];
-
-      // Where the profile sends its scans, if that place is still there.
-      final wanted = profile?.destination;
-      final fixed = usable.where((destination) => destination.id == wanted).firstOrNull;
-      if (fixed != null) {
-        return Tooltip(
-          message: 'Send to ${fixed.name}',
-          child: TextButton.icon(
-            onPressed: () => onDestination(fixed),
-            icon: Icon(destinationIcon(fixed.kind)),
-            label: const Text('Send'),
-          ),
-        );
-      }
-      if (wanted == ScanProfile.toApplication && application != null) {
-        return Tooltip(
-          message: 'Send to ${application.isEmpty ? 'the application' : application}',
-          child: TextButton.icon(
-            onPressed: onApplication,
-            icon: const Icon(Icons.send),
-            label: const Text('Send'),
-          ),
-        );
-      }
-
-      if (application != null || usable.isNotEmpty) {
-        return TextButton.icon(onPressed: onAsk, icon: const Icon(Icons.send), label: const Text('Send'));
-      }
-
-      // Nothing to send to yet: the button leads to setting a place up.
-      return MenuAnchor(
-        menuChildren: [
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.cloud_off_outlined),
-            onPressed: onApplication,
-            child: const Text('Connect an application…'),
-          ),
-          const Divider(height: 8),
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.outbox_outlined),
-            onPressed: destinations == null ? null : onSetUp,
-            child: const Text('Set up destinations…'),
-          ),
-        ],
-        builder: (context, controller, _) => TextButton.icon(
-          onPressed: () => controller.isOpen ? controller.close() : controller.open(),
-          icon: const Icon(Icons.send),
-          label: const Text('Send'),
-        ),
-      );
-    },
-  );
-}
-
-/// The pages of a scan side by side, small, each with the buttons that turn it.
-class _PageStrip extends StatelessWidget {
-  const _PageStrip(this.pages, {required this.onTurn});
-
-  final List<ScannedPage> pages;
-
-  /// Turns the page at an index by a quarter turn.
-  final void Function(int index, {required bool clockwise}) onTurn;
-
-  static const _height = 220.0;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget page(int index) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: _height,
-          width: _height,
-          child: Center(
-            child: Card(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              elevation: 2,
-              child: RotatedBox(
-                quarterTurns: pages[index].quarterTurns,
-                child: Image.memory(pages[index].jpeg, gaplessPlayback: true, cacheHeight: 600),
-              ),
-            ),
-          ),
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton.filledTonal(
-              onPressed: () => onTurn(index, clockwise: false),
-              icon: const Icon(Icons.rotate_left),
-              tooltip: 'Turn left',
-            ),
-            const SizedBox(width: 24),
-            IconButton.filledTonal(
-              onPressed: () => onTurn(index, clockwise: true),
-              icon: const Icon(Icons.rotate_right),
-              tooltip: 'Turn right',
-            ),
-          ],
-        ),
-      ],
-    );
-
-    if (pages.length == 1) {
-      return Center(child: page(0));
-    }
-    return SizedBox(
-      height: _height + 56,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: pages.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 12),
-        itemBuilder: (_, index) => page(index),
       ),
     );
   }
@@ -744,12 +625,15 @@ class _Empty extends StatelessWidget {
 }
 
 class _PageList extends StatelessWidget {
-  const _PageList(this.pages, {required this.onTurn});
+  const _PageList(this.pages, {required this.onTurn, required this.onRemove});
 
   final List<ScannedPage> pages;
 
   /// Turns the page at an index by a quarter turn.
   final void Function(int index, {required bool clockwise}) onTurn;
+
+  /// Takes the page at an index out of the document, `null` while that is not possible.
+  final void Function(int index)? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -782,6 +666,11 @@ class _PageList extends StatelessWidget {
                 onPressed: () => onTurn(index, clockwise: true),
                 icon: const Icon(Icons.rotate_right),
                 tooltip: 'Turn right',
+              ),
+              IconButton(
+                onPressed: onRemove == null ? null : () => onRemove!(index),
+                icon: const Icon(Icons.delete_outline),
+                tooltip: 'Remove this page',
               ),
             ],
           ),

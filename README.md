@@ -42,11 +42,10 @@ Three things can be done to a page after the scan:
   the paper beside it. That is meant for the camera, which does not cut a page out exactly.
 
 A scanner the paper always lies the same wrong way on gets **Turn every page** in its profile: a
-quarter to the left or the right, or upside down. That also reaches the pages that are sent
-without being looked at.
+quarter to the left or the right, or upside down.
 
-A single page that came out lying on its side or upside down is turned with the buttons at it, in
-quarter turns: in the question where the scan is to go, and on the page list. The turn is only noted and worked into the picture when the page is handed on, so
+A single page that came out lying on its side or upside down is turned with the buttons above it,
+in quarter turns, before Done sends the document. The turn is only noted and worked into the picture when the page is handed on, so
 that turning costs no quality.
 
 ## State
@@ -67,11 +66,12 @@ that turning costs no quality.
 Besides a document application, a scan can be sent to a destination: a place set up once under a
 name.
 
-A scanner profile says where its scans go. With a fixed place, a scan goes there as soon as it is
-done, without anything being pressed; if that fails, the pages stay and Send tries again. With
-"Ask every time" the question where to comes up when the scan is done: it shows the pages, each
-with buttons that turn it, and offers the application connected and the destinations. Closing the
-question leaves the pages on the screen; Send asks again. Pages that were not sent are gone with the next scan.
+The flow is the same whatever takes the picture, a scanner or the camera: the pages come up on
+the screen, large, each with buttons that turn it or take it out; "Page" scans a further page of
+the same document; "Done" closes the document. At that moment it goes to the place the scanner
+profile names, or, with "Ask every time", the question where to comes up, offering the application
+connected and the destinations. Once the document has arrived the screen is free for the next
+one; if it has not, the pages stay and Done tries again.
 
 A destination says how a scan sent there is called: a pattern that may hold `{date}`
 (2026-12-20), `{time}` (140307), `{year}`, `{month}`, `{day}` and `{profile}`, the name of the
