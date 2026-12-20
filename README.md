@@ -41,6 +41,10 @@ Three things can be done to a page after the scan:
 - **Fill dark rims** paints what is left of a dark background along the edges in the color of
   the paper beside it. That is meant for the camera, which does not cut a page out exactly.
 
+A page that came out lying on its side or upside down is turned with the buttons above it, in
+quarter turns. The turn is only noted and worked into the picture when the page is handed on, so
+that turning costs no quality.
+
 ## State
 
 - Finding scanners (mDNS, WS-Discovery, SANE) and typing in the address of a network scanner by hand.

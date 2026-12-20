@@ -1,10 +1,12 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:scanme/escl/escl_client.dart';
 import 'package:scanme/profile/profile_store.dart';
 import 'package:scanme/profile/scan_profile.dart';
+import 'package:scanme/scan/scanned_page.dart';
 import 'package:scanme/scan/scanner.dart';
 import 'package:scanme/scan/edges.dart';
 import 'package:scanme/scan/trim.dart';
@@ -143,6 +145,34 @@ void main() {
       expect((upright.width, upright.height), (1000, 1400));
       // A corner that came into view by turning has the color of the lid.
       expect(upright.getPixel(0, 0).r, 250);
+    });
+  });
+
+  group('turning', () {
+    test('is only noted until the page is handed on', () {
+      final page = ScannedPage(Uint8List(0));
+
+      expect(page.turned(clockwise: true).quarterTurns, 1);
+      expect(page.turned(clockwise: false).quarterTurns, 3);
+      expect(page.turned(clockwise: true).turned(clockwise: true).quarterTurns, 2);
+      expect(page.turned(clockwise: true).turned(clockwise: false).quarterTurns, 0);
+    });
+
+    test('is worked into the picture clockwise', () {
+      // A wide page with a dark top left quarter.
+      final page = img.fill(img.Image(width: 80, height: 40), color: img.ColorRgb8(250, 250, 250));
+      img.fillRect(page, x1: 0, y1: 0, x2: 39, y2: 19, color: img.ColorRgb8(10, 10, 10));
+      final jpeg = img.encodeJpg(page, quality: 95);
+
+      final turned = img.decodeJpg(turnJpeg(jpeg, 1))!;
+
+      // The page stands upright now, and what was top left is top right.
+      expect((turned.width, turned.height), (40, 80));
+      expect(turned.getPixel(30, 10).r, lessThan(60));
+      expect(turned.getPixel(10, 10).r, greaterThan(200));
+      expect(turned.getPixel(30, 70).r, greaterThan(200));
+
+      expect(turnJpeg(jpeg, 4), same(jpeg));
     });
   });
 

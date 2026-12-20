@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../profile/profile_store.dart';
 import '../profile/scan_profile.dart';
 import '../scan/page_processing.dart';
+import '../scan/scanned_page.dart';
 import 'profiles_page.dart';
 import 'scanner_icon.dart';
 
@@ -20,7 +21,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  final _pages = <Uint8List>[];
+  final _pages = <ScannedPage>[];
 
   StreamSubscription<Uint8List>? _scan;
   String? _error;
@@ -60,7 +61,7 @@ class _HomePageState extends State<HomePage> {
       _error = null;
       _pages.clear();
       _scan = pages.listen(
-        (page) => setState(() => _pages.add(page)),
+        (page) => setState(() => _pages.add(ScannedPage(page))),
         onError: (Object error, StackTrace stack) => done(error, stack),
         onDone: done,
         cancelOnError: true,
@@ -128,7 +129,12 @@ class _HomePageState extends State<HomePage> {
                         ? _Welcome(onSetUp: () => setUpScanner(context, widget.store))
                         : _pages.isEmpty
                         ? _Empty(scanning: _scanning)
-                        : _PageList(_pages),
+                        : _PageList(
+                            _pages,
+                            onTurn: (index, {required clockwise}) {
+                              setState(() => _pages[index] = _pages[index].turned(clockwise: clockwise));
+                            },
+                          ),
                   ),
                 ],
               ),
@@ -326,33 +332,55 @@ class _Empty extends StatelessWidget {
 }
 
 class _PageList extends StatelessWidget {
-  const _PageList(this.pages);
+  const _PageList(this.pages, {required this.onTurn});
 
-  final List<Uint8List> pages;
+  final List<ScannedPage> pages;
+
+  /// Turns the page at an index by a quarter turn.
+  final void Function(int index, {required bool clockwise}) onTurn;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ListView.separated(
       // Room for the button, so that it does not hide the end of the last page.
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
       itemCount: pages.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 16),
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (_, index) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 6),
-            child: Text(
-              'Page ${index + 1}',
-              style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Text(
+                    'Page ${index + 1}',
+                    style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () => onTurn(index, clockwise: false),
+                icon: const Icon(Icons.rotate_left),
+                tooltip: 'Turn left',
+              ),
+              IconButton(
+                onPressed: () => onTurn(index, clockwise: true),
+                icon: const Icon(Icons.rotate_right),
+                tooltip: 'Turn right',
+              ),
+            ],
           ),
           Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
             elevation: 2,
-            child: Image.memory(pages[index], gaplessPlayback: true),
+            child: RotatedBox(
+              quarterTurns: pages[index].quarterTurns,
+              child: Image.memory(pages[index].jpeg, gaplessPlayback: true),
+            ),
           ),
         ],
       ),
