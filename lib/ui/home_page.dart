@@ -192,8 +192,18 @@ class _HomePageState extends State<HomePage> {
         child: ListView(
           shrinkWrap: true,
           children: [
+            // The pages are turned here, before they leave.
+            StatefulBuilder(
+              builder: (context, setSheetState) => _PageStrip(
+                _pages,
+                onTurn: (index, {required clockwise}) {
+                  setState(() => _pages[index] = _pages[index].turned(clockwise: clockwise));
+                  setSheetState(() {});
+                },
+              ),
+            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Text('Send the scan to', style: Theme.of(context).textTheme.titleMedium),
             ),
             if (application != null)
@@ -213,13 +223,6 @@ class _HomePageState extends State<HomePage> {
                 ),
                 onTap: () => Navigator.pop(context, destination),
               ),
-            const Divider(height: 8),
-            ListTile(
-              leading: const Icon(Icons.visibility_outlined),
-              title: const Text('Look at the pages first'),
-              subtitle: const Text('Send asks again.'),
-              onTap: () => Navigator.pop(context),
-            ),
           ],
         ),
       ),
@@ -328,6 +331,7 @@ class _HomePageState extends State<HomePage> {
                   destinations: _destinations,
                   onApplication: _send,
                   onDestination: _sendTo,
+                  onAsk: _askWhereTo,
                   onSetUp: _openDestinations,
                 ),
               InboxButton(inbox: _inbox),
@@ -479,8 +483,9 @@ class _ProfileMenu extends StatelessWidget {
 
 /// The button that sends the pages shown.
 ///
-/// A profile that says where its scans go sends them there at once. Otherwise the button opens
-/// a menu with the application connected and the destinations set up.
+/// A profile that says where its scans go sends them there at once. Otherwise the button shows
+/// the pages and asks where to; as long as there is no place to send to, it leads to setting
+/// one up.
 class _SendButton extends StatelessWidget {
   const _SendButton({
     required this.profile,
@@ -488,6 +493,7 @@ class _SendButton extends StatelessWidget {
     required this.destinations,
     required this.onApplication,
     required this.onDestination,
+    required this.onAsk,
     required this.onSetUp,
   });
 
@@ -496,6 +502,9 @@ class _SendButton extends StatelessWidget {
   final DestinationStore? destinations;
   final VoidCallback onApplication;
   final void Function(Destination destination) onDestination;
+
+  /// Shows the pages and asks where they are to go.
+  final VoidCallback onAsk;
   final VoidCallback onSetUp;
 
   @override
@@ -532,26 +541,18 @@ class _SendButton extends StatelessWidget {
         );
       }
 
+      if (application != null || usable.isNotEmpty) {
+        return TextButton.icon(onPressed: onAsk, icon: const Icon(Icons.send), label: const Text('Send'));
+      }
+
+      // Nothing to send to yet: the button leads to setting a place up.
       return MenuAnchor(
         menuChildren: [
-          if (application != null)
-            MenuItemButton(
-              leadingIcon: const Icon(Icons.cloud_done_outlined),
-              onPressed: onApplication,
-              child: Text(application.isEmpty ? 'The application connected' : application),
-            ),
-          for (final destination in usable)
-            MenuItemButton(
-              leadingIcon: Icon(destinationIcon(destination.kind)),
-              onPressed: () => onDestination(destination),
-              child: Text(destination.name),
-            ),
-          if (application == null && usable.isEmpty)
-            MenuItemButton(
-              leadingIcon: const Icon(Icons.cloud_off_outlined),
-              onPressed: onApplication,
-              child: const Text('Connect an application…'),
-            ),
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.cloud_off_outlined),
+            onPressed: onApplication,
+            child: const Text('Connect an application…'),
+          ),
           const Divider(height: 8),
           MenuItemButton(
             leadingIcon: const Icon(Icons.outbox_outlined),
@@ -567,6 +568,72 @@ class _SendButton extends StatelessWidget {
       );
     },
   );
+}
+
+/// The pages of a scan side by side, small, each with the buttons that turn it.
+class _PageStrip extends StatelessWidget {
+  const _PageStrip(this.pages, {required this.onTurn});
+
+  final List<ScannedPage> pages;
+
+  /// Turns the page at an index by a quarter turn.
+  final void Function(int index, {required bool clockwise}) onTurn;
+
+  static const _height = 220.0;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget page(int index) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: _height,
+          width: _height,
+          child: Center(
+            child: Card(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              elevation: 2,
+              child: RotatedBox(
+                quarterTurns: pages[index].quarterTurns,
+                child: Image.memory(pages[index].jpeg, gaplessPlayback: true, cacheHeight: 600),
+              ),
+            ),
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton.filledTonal(
+              onPressed: () => onTurn(index, clockwise: false),
+              icon: const Icon(Icons.rotate_left),
+              tooltip: 'Turn left',
+            ),
+            const SizedBox(width: 24),
+            IconButton.filledTonal(
+              onPressed: () => onTurn(index, clockwise: true),
+              icon: const Icon(Icons.rotate_right),
+              tooltip: 'Turn right',
+            ),
+          ],
+        ),
+      ],
+    );
+
+    if (pages.length == 1) {
+      return Center(child: page(0));
+    }
+    return SizedBox(
+      height: _height + 56,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: pages.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (_, index) => page(index),
+      ),
+    );
+  }
 }
 
 class _ErrorCard extends StatelessWidget {

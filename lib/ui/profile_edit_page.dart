@@ -34,6 +34,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
   late bool _straighten = widget.profile.straighten;
   late bool _cleanEdges = widget.profile.cleanEdges;
   late String? _destination = widget.profile.destination;
+  late int _quarterTurns = widget.profile.quarterTurns;
 
   @override
   void dispose() {
@@ -49,6 +50,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     straighten: _straighten,
     cleanEdges: _cleanEdges,
     destination: () => _destination,
+    quarterTurns: _quarterTurns,
   );
 
   Future<void> _changeScanner() async {
@@ -169,6 +171,26 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
               ],
               onSelected: (value) => setState(() => _paper = value),
             ),
+            const _Label('Turn every page'),
+            SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 0, icon: Icon(Icons.block), tooltip: 'Not at all', label: Text('No')),
+                ButtonSegment(value: 3, icon: Icon(Icons.rotate_left), tooltip: 'A quarter to the left'),
+                ButtonSegment(value: 2, icon: Icon(Icons.sync), tooltip: 'Upside down', label: Text('180°')),
+                ButtonSegment(value: 1, icon: Icon(Icons.rotate_right), tooltip: 'A quarter to the right'),
+              ],
+              selected: {_quarterTurns},
+              onSelectionChanged: (value) => setState(() => _quarterTurns = value.single),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'For a scanner the paper always lies the same wrong way on: the pages arrive turned, '
+                'also where they are sent without being looked at.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
             const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -215,8 +237,8 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                   border: OutlineInputBorder(),
                   helperText:
                       'With a fixed place, a scan goes there as soon as it is done. '
-                      'With "Ask every time" the question comes after the scan and can be put off to look at '
-                      'the pages or turn them.',
+                      'With "Ask every time" the question comes after the scan, together with the pages, '
+                      'which can be turned there.',
                   helperMaxLines: 4,
                 ),
                 items: [

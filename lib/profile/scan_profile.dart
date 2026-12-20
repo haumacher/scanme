@@ -17,6 +17,7 @@ class ScanProfile {
     bool? straighten,
     bool? cleanEdges,
     this.destination,
+    this.quarterTurns = 0,
   }) : straighten = straighten ?? scanner is! CameraScanner,
        cleanEdges = cleanEdges ?? scanner is CameraScanner;
 
@@ -43,6 +44,10 @@ class ScanProfile {
   /// them where it has not cut the page out exactly, so that is the rule for a camera.
   final bool cleanEdges;
 
+  /// By how many quarter turns clockwise every page is turned after the scan, 0 to 3: for a
+  /// scanner the paper always lies the same wrong way on.
+  final int quarterTurns;
+
   /// What stands in [destination] for the document application ScanMe is connected to.
   static const toApplication = 'application';
 
@@ -57,8 +62,12 @@ class ScanProfile {
   bool get hasOptions => scanner is! CameraScanner;
 
   /// What is done to a page after the scan with this profile.
-  PageProcessing get processing =>
-      PageProcessing(straighten: straighten && hasOptions, trim: trim && hasOptions, cleanEdges: cleanEdges);
+  PageProcessing get processing => PageProcessing(
+    straighten: straighten && hasOptions,
+    trim: trim && hasOptions,
+    cleanEdges: cleanEdges,
+    quarterTurns: hasOptions ? quarterTurns : 0,
+  );
 
   /// The settings in a few words.
   String get summary {
@@ -73,6 +82,8 @@ class ScanProfile {
       if (straighten) 'straightened',
       if (trim) 'trimmed',
       if (cleanEdges) 'fills dark rims',
+      if (quarterTurns % 4 != 0)
+        const ['', 'turned right', 'turned upside down', 'turned left'][quarterTurns % 4],
     ].join(' · ');
   }
 
@@ -85,6 +96,7 @@ class ScanProfile {
     bool? straighten,
     bool? cleanEdges,
     String? Function()? destination,
+    int? quarterTurns,
   }) => ScanProfile(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -94,6 +106,7 @@ class ScanProfile {
     straighten: straighten ?? this.straighten,
     cleanEdges: cleanEdges ?? this.cleanEdges,
     destination: destination == null ? this.destination : destination(),
+    quarterTurns: quarterTurns ?? this.quarterTurns,
   );
 
   Map<String, Object?> toJson() => {
@@ -105,6 +118,7 @@ class ScanProfile {
     'straighten': straighten,
     'cleanEdges': cleanEdges,
     'destination': ?destination,
+    'quarterTurns': quarterTurns,
   };
 
   /// The profile kept as [json], or `null` if its scanner cannot be used on this device.
@@ -122,6 +136,7 @@ class ScanProfile {
       straighten: json['straighten'] as bool?,
       cleanEdges: json['cleanEdges'] as bool?,
       destination: json['destination'] as String?,
+      quarterTurns: (json['quarterTurns'] as int? ?? 0) % 4,
     );
   }
 }

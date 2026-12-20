@@ -6,7 +6,12 @@ import 'trim.dart';
 
 /// What is done to a page after the scan.
 class PageProcessing {
-  const PageProcessing({this.straighten = false, this.trim = false, this.cleanEdges = false});
+  const PageProcessing({
+    this.straighten = false,
+    this.trim = false,
+    this.cleanEdges = false,
+    this.quarterTurns = 0,
+  });
 
   /// Whether a paper lying askew is turned upright.
   final bool straighten;
@@ -17,7 +22,11 @@ class PageProcessing {
   /// Whether dark rims are painted in the color of the paper.
   final bool cleanEdges;
 
-  bool get isNothing => !straighten && !trim && !cleanEdges;
+  /// By how many quarter turns clockwise the page is turned at the end, 0 to 3. That is for a
+  /// scanner the paper always lies the same wrong way on.
+  final int quarterTurns;
+
+  bool get isNothing => !straighten && !trim && !cleanEdges && quarterTurns % 4 == 0;
 }
 
 /// A paper lying less askew than this many degrees is left as it lies: turning costs sharpness.
@@ -58,6 +67,10 @@ Uint8List processJpeg(Uint8List jpeg, PageProcessing processing) {
         changed = true;
       }
     }
+  }
+  if (processing.quarterTurns % 4 != 0) {
+    page = img.copyRotate(page, angle: 90 * (processing.quarterTurns % 4));
+    changed = true;
   }
   // Compressing a picture a second time costs quality: only if something was done to it.
   return changed ? img.encodeJpg(page, quality: 90) : jpeg;
