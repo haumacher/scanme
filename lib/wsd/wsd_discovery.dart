@@ -29,15 +29,12 @@ abstract final class WsdDiscovery {
 
   /// The search message every WSD device answers.
   static String probe() => Soap.envelope(
-        to: 'urn:schemas-xmlsoap-org:ws:2005:04:discovery',
-        action: '$_discoveryNamespace/Probe',
-        body: '<wsd:Probe><wsd:Types>wsdp:Device</wsd:Types></wsd:Probe>',
-        namespaces: {
-          'wsd': _discoveryNamespace,
-          'wsdp': 'http://schemas.xmlsoap.org/ws/2006/02/devprof',
-        },
-        replyTo: false,
-      );
+    to: 'urn:schemas-xmlsoap-org:ws:2005:04:discovery',
+    action: '$_discoveryNamespace/Probe',
+    body: '<wsd:Probe><wsd:Types>wsdp:Device</wsd:Types></wsd:Probe>',
+    namespaces: {'wsd': _discoveryNamespace, 'wsdp': 'http://schemas.xmlsoap.org/ws/2006/02/devprof'},
+    replyTo: false,
+  );
 
   /// Searches for [timeout] and results in the scanners that have answered.
   ///
@@ -80,14 +77,16 @@ abstract final class WsdDiscovery {
 
     final client = httpClient ?? http.Client();
     try {
-      final scanners = await Future.wait(answers.values.map((answer) async {
-        try {
-          return await _describe(client, answer.endpoint, answer.metadata);
-        } on Exception {
-          // A device that does not describe itself cannot be used.
-          return null;
-        }
-      }));
+      final scanners = await Future.wait(
+        answers.values.map((answer) async {
+          try {
+            return await _describe(client, answer.endpoint, answer.metadata);
+          } on Exception {
+            // A device that does not describe itself cannot be used.
+            return null;
+          }
+        }),
+      );
       return scanners.nonNulls.toList();
     } finally {
       if (httpClient == null) {
@@ -113,7 +112,8 @@ abstract final class WsdDiscovery {
       final endpoint = Soap.text(match, 'Address');
       final addresses = (Soap.text(match, 'XAddrs') ?? '').split(RegExp(r'\s+'));
       // An IPv4 address is preferred: a link-local IPv6 address needs a zone to be usable.
-      final address = addresses.where((a) => a.isNotEmpty && !a.contains('[')).firstOrNull ??
+      final address =
+          addresses.where((a) => a.isNotEmpty && !a.contains('[')).firstOrNull ??
           addresses.where((a) => a.isNotEmpty).firstOrNull;
       if (endpoint != null && address != null) {
         return (endpoint: endpoint, metadata: Uri.parse(address));

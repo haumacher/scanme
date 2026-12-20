@@ -59,22 +59,17 @@ class ScannerCapabilities {
       if (_all(root, 'Platen').isNotEmpty) ScanSource.platen,
       if (_all(root, 'Adf').isNotEmpty) ScanSource.feeder,
     };
-    final resolutions = _all(root, 'XResolution')
-        .map((e) => int.tryParse(e.innerText.trim()))
-        .nonNulls
-        .toSet()
-        .toList()
-      ..sort();
+    final resolutions = _all(
+      root,
+      'XResolution',
+    ).map((e) => int.tryParse(e.innerText.trim())).nonNulls.toSet().toList()..sort();
 
     return ScannerCapabilities(
       makeAndModel: _text(root, 'MakeAndModel'),
       sources: sources,
       resolutions: resolutions,
       colorModes: _texts(root, 'ColorMode'),
-      documentFormats: {
-        ..._texts(root, 'DocumentFormat'),
-        ..._texts(root, 'DocumentFormatExt'),
-      },
+      documentFormats: {..._texts(root, 'DocumentFormat'), ..._texts(root, 'DocumentFormatExt')},
       maxWidth: _max(root, 'MaxWidth'),
       maxHeight: _max(root, 'MaxHeight'),
     );
@@ -86,8 +81,7 @@ class ScannerCapabilities {
   static Set<String> _texts(XmlElement root, String name) =>
       _all(root, name).map((e) => e.innerText.trim()).toSet();
 
-  static String? _text(XmlElement root, String name) =>
-      _texts(root, name).firstOrNull;
+  static String? _text(XmlElement root, String name) => _texts(root, name).firstOrNull;
 
   static int? _max(XmlElement root, String name) {
     final values = _texts(root, name).map(int.tryParse).nonNulls;
@@ -160,16 +154,21 @@ class ScanSettings {
       nest: () {
         builder.element('pwg:Version', nest: '2.0');
         builder.element('scan:Intent', nest: 'Document');
-        builder.element('pwg:ScanRegions', nest: () {
-          builder.element('pwg:ScanRegion', nest: () {
-            builder.element('pwg:ContentRegionUnits',
-                nest: 'escl:ThreeHundredthsOfInches');
-            builder.element('pwg:XOffset', nest: 0);
-            builder.element('pwg:YOffset', nest: 0);
-            builder.element('pwg:Width', nest: width);
-            builder.element('pwg:Height', nest: height);
-          });
-        });
+        builder.element(
+          'pwg:ScanRegions',
+          nest: () {
+            builder.element(
+              'pwg:ScanRegion',
+              nest: () {
+                builder.element('pwg:ContentRegionUnits', nest: 'escl:ThreeHundredthsOfInches');
+                builder.element('pwg:XOffset', nest: 0);
+                builder.element('pwg:YOffset', nest: 0);
+                builder.element('pwg:Width', nest: width);
+                builder.element('pwg:Height', nest: height);
+              },
+            );
+          },
+        );
         builder.element('pwg:InputSource', nest: source.esclName);
         builder.element('scan:ColorMode', nest: colorMode);
         builder.element('scan:XResolution', nest: resolution);
@@ -204,8 +203,8 @@ class EsclClient {
     http.Client? httpClient,
     this.busyDelay = const Duration(seconds: 1),
     this.busyRetries = 60,
-  })  : baseUri = _withoutTrailingSlash(baseUri),
-        _http = httpClient ?? http.Client();
+  }) : baseUri = _withoutTrailingSlash(baseUri),
+       _http = httpClient ?? http.Client();
 
   /// The root of the eSCL service, without a slash at the end.
   final Uri baseUri;
@@ -226,9 +225,8 @@ class EsclClient {
     return uri.path.isEmpty || uri.path == '/' ? uri.replace(path: '/eSCL') : uri;
   }
 
-  static Uri _withoutTrailingSlash(Uri uri) => uri.path.endsWith('/')
-      ? uri.replace(path: uri.path.substring(0, uri.path.length - 1))
-      : uri;
+  static Uri _withoutTrailingSlash(Uri uri) =>
+      uri.path.endsWith('/') ? uri.replace(path: uri.path.substring(0, uri.path.length - 1)) : uri;
 
   Uri _resolve(String name) => baseUri.replace(path: '${baseUri.path}/$name');
 

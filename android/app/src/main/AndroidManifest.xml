@@ -4,6 +4,9 @@
     <!-- Reaching devices in the local network. From Android 17 on (target SDK 37) the user has to
          grant this at run time. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
+    <!-- Scanning with the camera of the phone. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <!-- Scanners offer eSCL over plain HTTP. The server must only be talked to over HTTPS. -->
     <application
         android:usesCleartextTraffic="true"

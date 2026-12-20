@@ -9,13 +9,15 @@ import 'package:scanme/wsd/soap.dart';
 import 'package:scanme/wsd/wsd_client.dart';
 import 'package:scanme/wsd/wsd_discovery.dart';
 
-const _ns = 'xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+const _ns =
+    'xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
     'xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" '
     'xmlns:wsd="http://schemas.xmlsoap.org/ws/2005/04/discovery" '
     'xmlns:wsdp="http://schemas.xmlsoap.org/ws/2006/02/devprof" '
     'xmlns:wscn="http://schemas.microsoft.com/windows/2006/08/wdp/scan"';
 
-String _envelope(String body) => '<?xml version="1.0"?><soap:Envelope $_ns><soap:Body>$body</soap:Body></soap:Envelope>';
+String _envelope(String body) =>
+    '<?xml version="1.0"?><soap:Envelope $_ns><soap:Body>$body</soap:Body></soap:Envelope>';
 
 final _elements = _envelope('''
 <wscn:GetScannerElementsResponse><wscn:ScannerElements>
@@ -32,19 +34,28 @@ final _elements = _envelope('''
 </wscn:ScannerConfiguration></wscn:ElementData>
 </wscn:ScannerElements></wscn:GetScannerElementsResponse>''');
 
-final _noImages = _envelope('<soap:Fault><soap:Code><soap:Value>soap:Sender</soap:Value><soap:Subcode>'
-    '<soap:Value>wscn:ClientErrorNoImagesAvailable</soap:Value></soap:Subcode></soap:Code>'
-    '<soap:Reason><soap:Text>No images.</soap:Text></soap:Reason></soap:Fault>');
+final _noImages = _envelope(
+  '<soap:Fault><soap:Code><soap:Value>soap:Sender</soap:Value><soap:Subcode>'
+  '<soap:Value>wscn:ClientErrorNoImagesAvailable</soap:Value></soap:Subcode></soap:Code>'
+  '<soap:Reason><soap:Text>No images.</soap:Text></soap:Reason></soap:Fault>',
+);
 
 http.Response _image(List<int> picture) {
   final bytes = BytesBuilder()
-    ..add(utf8.encode('--B1\r\nContent-Type:application/xop+xml; type=application/soap+xml\r\n'
+    ..add(
+      utf8.encode(
+        '--B1\r\nContent-Type:application/xop+xml; type=application/soap+xml\r\n'
         'Content-ID:<soap@soap>\r\n\r\n${_envelope('<wscn:RetrieveImageResponse/>')}\r\n'
-        '--B1\r\nContent-Type:image/jpeg\r\nContent-ID:<1@x>\r\n\r\n'))
+        '--B1\r\nContent-Type:image/jpeg\r\nContent-ID:<1@x>\r\n\r\n',
+      ),
+    )
     ..add(picture)
     ..add(utf8.encode('\r\n--B1--\r\n'));
-  return http.Response.bytes(bytes.takeBytes(), 200,
-      headers: {'content-type': 'multipart/related; boundary="B1"; type="application/xop+xml"'});
+  return http.Response.bytes(
+    bytes.takeBytes(),
+    200,
+    headers: {'content-type': 'multipart/related; boundary="B1"; type="application/xop+xml"'},
+  );
 }
 
 void main() {
@@ -88,9 +99,12 @@ void main() {
         return switch (action) {
           'GetScannerElements' => http.Response(_elements, 200),
           'CreateScanJob' => http.Response(
-              _envelope('<wscn:CreateScanJobResponse><wscn:JobId>7</wscn:JobId>'
-                  '<wscn:JobToken>T7</wscn:JobToken></wscn:CreateScanJobResponse>'),
-              200),
+            _envelope(
+              '<wscn:CreateScanJobResponse><wscn:JobId>7</wscn:JobId>'
+              '<wscn:JobToken>T7</wscn:JobToken></wscn:CreateScanJobResponse>',
+            ),
+            200,
+          ),
           _ => _image([1, 2, 3]),
         };
       }),
@@ -113,9 +127,12 @@ void main() {
         }
         if (request.body.contains('CreateScanJob<')) {
           return http.Response(
-              _envelope('<wscn:CreateScanJobResponse><wscn:JobId>7</wscn:JobId>'
-                  '<wscn:JobToken>T7</wscn:JobToken></wscn:CreateScanJobResponse>'),
-              200);
+            _envelope(
+              '<wscn:CreateScanJobResponse><wscn:JobId>7</wscn:JobId>'
+              '<wscn:JobToken>T7</wscn:JobToken></wscn:CreateScanJobResponse>',
+            ),
+            200,
+          );
         }
         expect(request.body, isNot(contains('CancelJob<')));
         return http.Response(_noImages, 400);
@@ -129,11 +146,13 @@ void main() {
   });
 
   test('recognizes a scanner among the answers to a search', () {
-    String match(String types) => _envelope('<wsd:ProbeMatches><wsd:ProbeMatch>'
-        '<wsa:EndpointReference><wsa:Address>urn:uuid:1</wsa:Address></wsa:EndpointReference>'
-        '<wsd:Types>$types</wsd:Types>'
-        '<wsd:XAddrs>http://[fe80::1]:80/WSD/DEVICE http://192.168.1.50:80/WSD/DEVICE</wsd:XAddrs>'
-        '</wsd:ProbeMatch></wsd:ProbeMatches>');
+    String match(String types) => _envelope(
+      '<wsd:ProbeMatches><wsd:ProbeMatch>'
+      '<wsa:EndpointReference><wsa:Address>urn:uuid:1</wsa:Address></wsa:EndpointReference>'
+      '<wsd:Types>$types</wsd:Types>'
+      '<wsd:XAddrs>http://[fe80::1]:80/WSD/DEVICE http://192.168.1.50:80/WSD/DEVICE</wsd:XAddrs>'
+      '</wsd:ProbeMatch></wsd:ProbeMatches>',
+    );
 
     final scanner = WsdDiscovery.parseProbeMatch(match('wsdp:Device wscn:ScanDeviceType'))!;
     expect(scanner.endpoint, 'urn:uuid:1');
@@ -144,13 +163,15 @@ void main() {
   });
 
   test('finds the scan service in the description of a device', () {
-    final metadata = _envelope('<wsdp:ThisDevice><wsdp:FriendlyName>Test (ET)</wsdp:FriendlyName></wsdp:ThisDevice>'
-        '<wsdp:Relationship>'
-        '<wsdp:Hosted><wsa:EndpointReference><wsa:Address>http://printer.invalid:80/WDP/PRINT</wsa:Address>'
-        '</wsa:EndpointReference><wsdp:Types>wprt:PrinterServiceType</wsdp:Types></wsdp:Hosted>'
-        '<wsdp:Hosted><wsa:EndpointReference><wsa:Address>http://printer.invalid:80/WDP/SCAN</wsa:Address>'
-        '</wsa:EndpointReference><wsdp:Types>wscn:ScannerServiceType</wsdp:Types></wsdp:Hosted>'
-        '</wsdp:Relationship>');
+    final metadata = _envelope(
+      '<wsdp:ThisDevice><wsdp:FriendlyName>Test (ET)</wsdp:FriendlyName></wsdp:ThisDevice>'
+      '<wsdp:Relationship>'
+      '<wsdp:Hosted><wsa:EndpointReference><wsa:Address>http://printer.invalid:80/WDP/PRINT</wsa:Address>'
+      '</wsa:EndpointReference><wsdp:Types>wprt:PrinterServiceType</wsdp:Types></wsdp:Hosted>'
+      '<wsdp:Hosted><wsa:EndpointReference><wsa:Address>http://printer.invalid:80/WDP/SCAN</wsa:Address>'
+      '</wsa:EndpointReference><wsdp:Types>wscn:ScannerServiceType</wsdp:Types></wsdp:Hosted>'
+      '</wsdp:Relationship>',
+    );
 
     final scanner = WsdDiscovery.parseMetadata(metadata, Uri.parse('http://192.168.1.50:80/WSD/DEVICE'))!;
 

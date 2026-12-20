@@ -91,10 +91,10 @@ class SaneScanner implements Scanner {
 
   /// Reads the devices out of what `scanimage -f '%d\t%v %m%n'` prints.
   static List<SaneScanner> parseList(String output) => [
-        for (final line in const LineSplitter().convert(output))
-          if (line.split('\t') case [final device, final name] when device.isNotEmpty)
-            SaneScanner(name.trim(), device),
-      ];
+    for (final line in const LineSplitter().convert(output))
+      if (line.split('\t') case [final device, final name] when device.isNotEmpty)
+        SaneScanner(name.trim(), device),
+  ];
 
   /// The arguments of `scanimage` for a scan with the [options] the device offers.
   static List<String> arguments(
@@ -147,8 +147,7 @@ class SaneScanner implements Scanner {
     final directory = await Directory.systemTemp.createTemp('scanme');
     try {
       await _run([...arguments, '--batch=${directory.path}/page-%04d.jpg'], collectOutput: false);
-      final pages = directory.listSync().whereType<File>().toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+      final pages = directory.listSync().whereType<File>().toList()..sort((a, b) => a.path.compareTo(b.path));
       if (pages.isEmpty) {
         throw SaneException('The scanner has delivered no page');
       }

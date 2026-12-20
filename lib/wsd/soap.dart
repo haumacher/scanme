@@ -89,9 +89,10 @@ class MultipartAnswer {
 
   /// Takes an answer apart. An answer that is not multipart is all message.
   factory MultipartAnswer.parse(Uint8List body, String? contentType) {
-    final boundary = RegExp(r'boundary="?([^";]+)"?', caseSensitive: false)
-        .firstMatch(contentType ?? '')
-        ?.group(1);
+    final boundary = RegExp(
+      r'boundary="?([^";]+)"?',
+      caseSensitive: false,
+    ).firstMatch(contentType ?? '')?.group(1);
     if (boundary == null || !contentType!.toLowerCase().startsWith('multipart/')) {
       return MultipartAnswer(String.fromCharCodes(body), null);
     }

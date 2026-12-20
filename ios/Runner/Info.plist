@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>ScanMe takes pictures of the papers you scan with the camera.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ScanMe looks for scanners in your network and fetches the scanned pages from them.</string>
 	<key>NSBonjourServices</key>

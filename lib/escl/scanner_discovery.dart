@@ -57,10 +57,7 @@ class ScannerDiscovery {
       return;
     }
     final attributes = service.attributes;
-    _scanners[service.name] = DiscoveredScanner(
-      name: attributes['ty'] ?? service.name,
-      baseUri: uri,
-    );
+    _scanners[service.name] = DiscoveredScanner(name: attributes['ty'] ?? service.name, baseUri: uri);
     _publish();
   }
 
@@ -68,9 +65,8 @@ class ScannerDiscovery {
   static Uri? baseUriOf(BonsoirService service) {
     // An IPv4 address is preferred: a link-local IPv6 address needs a zone to be usable.
     final addresses = service.hostAddresses;
-    final host = addresses.where((a) => !a.contains(':')).firstOrNull ??
-        service.hostname ??
-        addresses.firstOrNull;
+    final host =
+        addresses.where((a) => !a.contains(':')).firstOrNull ?? service.hostname ?? addresses.firstOrNull;
     if (host == null || host.isEmpty) {
       return null;
     }

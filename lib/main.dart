@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'escl/scanner_discovery.dart';
+import 'scan/camera_scanner.dart';
 import 'scan/sane_scanner.dart';
 import 'scan/scanner.dart';
 import 'wsd/wsd_discovery.dart';
@@ -45,7 +46,9 @@ class _ScanPageState extends State<ScanPage> {
   List<Scanner> _network = const [];
   List<Scanner> _wsd = const [];
   List<Scanner> _local = const [];
-  Scanner? _selected;
+
+  // On a phone the camera is at hand before any scanner is found.
+  Scanner? _selected = CameraScanner.supported ? const CameraScanner() : null;
   StreamSubscription<Uint8List>? _scan;
   ScanSource _source = ScanSource.platen;
   String? _error;
@@ -65,14 +68,16 @@ class _ScanPageState extends State<ScanPage> {
         setState(() => _local = scanners);
       }
     });
-    WsdDiscovery.find().then((scanners) {
-      if (mounted) {
-        setState(() => _wsd = [for (final s in scanners) WsdScanner(s.name, s.serviceUri)]);
-      }
-    }).catchError((Object error) {
-      // Where multicast is not allowed, the address can still be typed in.
-      debugPrint('WSD discovery failed: $error');
-    });
+    WsdDiscovery.find()
+        .then((scanners) {
+          if (mounted) {
+            setState(() => _wsd = [for (final s in scanners) WsdScanner(s.name, s.serviceUri)]);
+          }
+        })
+        .catchError((Object error) {
+          // Where multicast is not allowed, the address can still be typed in.
+          debugPrint('WSD discovery failed: $error');
+        });
     _discovery.start().catchError((Object error) {
       // Without discovery the address can still be typed in.
       debugPrint('Scanner discovery failed: $error');
@@ -129,12 +134,14 @@ class _ScanPageState extends State<ScanPage> {
     }
 
     setState(() {
-      _scan = scanner!.scan(_source).listen(
-        (page) => setState(() => _pages.add(page)),
-        onError: (Object error) => done(error),
-        onDone: done,
-        cancelOnError: true,
-      );
+      _scan = scanner!
+          .scan(_source)
+          .listen(
+            (page) => setState(() => _pages.add(page)),
+            onError: (Object error) => done(error),
+            onDone: done,
+            cancelOnError: true,
+          );
     });
   }
 
@@ -147,7 +154,9 @@ class _ScanPageState extends State<ScanPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scanners = [..._local, ..._network, ..._wsd];
+    final scanners = [if (CameraScanner.supported) const CameraScanner(), ..._local, ..._network, ..._wsd];
+    final address = _address.text.trim();
+    final usesCamera = address.isEmpty && _selected is CameraScanner;
     return Scaffold(
       appBar: AppBar(title: const Text('ScanMe')),
       body: Padding(
@@ -161,9 +170,9 @@ class _ScanPageState extends State<ScanPage> {
                 children: [
                   for (final scanner in scanners)
                     ChoiceChip(
-                      avatar: const Icon(Icons.scanner),
+                      avatar: Icon(scanner is CameraScanner ? Icons.photo_camera : Icons.scanner),
                       label: Text('${scanner.name} · ${scanner.kind}'),
-                      selected: identical(scanner, _selected) && _address.text.trim().isEmpty,
+                      selected: identical(scanner, _selected) && address.isEmpty,
                       onSelected: (_) => setState(() {
                         _selected = scanner;
                         _address.clear();
@@ -187,14 +196,15 @@ class _ScanPageState extends State<ScanPage> {
               onSubmitted: (_) => _start(),
             ),
             const SizedBox(height: 12),
-            SegmentedButton<ScanSource>(
-              segments: const [
-                ButtonSegment(value: ScanSource.platen, label: Text('Glass')),
-                ButtonSegment(value: ScanSource.feeder, label: Text('Feeder')),
-              ],
-              selected: {_source},
-              onSelectionChanged: _scanning ? null : (value) => setState(() => _source = value.single),
-            ),
+            if (!usesCamera)
+              SegmentedButton<ScanSource>(
+                segments: const [
+                  ButtonSegment(value: ScanSource.platen, label: Text('Glass')),
+                  ButtonSegment(value: ScanSource.feeder, label: Text('Feeder')),
+                ],
+                selected: {_source},
+                onSelectionChanged: _scanning ? null : (value) => setState(() => _source = value.single),
+              ),
             const SizedBox(height: 12),
             if (_error != null)
               Padding(
@@ -203,7 +213,11 @@ class _ScanPageState extends State<ScanPage> {
               ),
             Expanded(
               child: _pages.isEmpty
-                  ? Center(child: _scanning || _connecting ? const CircularProgressIndicator() : const Text('No pages yet'))
+                  ? Center(
+                      child: _scanning || _connecting
+                          ? const CircularProgressIndicator()
+                          : const Text('No pages yet'),
+                    )
                   : ListView.separated(
                       itemCount: _pages.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 12),

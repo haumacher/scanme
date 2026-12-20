@@ -12,6 +12,8 @@ server needs no access to the scanner.
 - **eSCL (AirScan)** over HTTP, found by mDNS. Works on every platform, the phone included.
 - **WSD-Scan** (Web Services on Devices), SOAP over HTTP, found by WS-Discovery. Works on every
   platform as well. Many devices that do not speak eSCL speak this.
+- **The camera** of a phone, with the document camera of the system (ML Kit on Android, VisionKit
+  on iOS) finding the edges of the paper and straightening the picture.
 - **SANE** through the program `scanimage`, on Linux only. That covers USB scanners and every
   network scanner SANE has a driver for.
 
@@ -25,12 +27,13 @@ address of the scanner: asking a single device needs no multicast.
 
 - Finding scanners (mDNS, WS-Discovery, SANE) and typing in the address of a network scanner by hand.
 - Scanning from the glass plate or the document feeder and showing the pages.
-- Not yet: sending the pages to a server, scanning with the camera of a phone.
+- Not yet: sending the pages to a server.
 
 ## Layout
 
 - `lib/scan/scanner.dart` – what a scanner is, whatever way it is reached.
 - `lib/scan/sane_scanner.dart` – scanning through SANE.
+- `lib/scan/camera_scanner.dart` – scanning with the camera of a phone.
 - `lib/escl/escl_client.dart` – the eSCL protocol, plain Dart.
 - `lib/escl/scanner_discovery.dart` – finding eSCL scanners in the local network.
 - `lib/wsd/wsd_client.dart` – the WSD-Scan protocol, plain Dart.

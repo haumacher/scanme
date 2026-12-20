@@ -73,12 +73,13 @@ class WsdCapabilities {
     final maximum = Soap.first(element, '${prefix}MaximumSize');
     final color = Soap.first(element, '${prefix}Color');
     return WsdSourceCapabilities(
-      resolutions: (widths == null ? const <XmlElement>[] : Soap.all(widths, 'Width'))
-          .map((e) => int.tryParse(e.innerText.trim()))
-          .nonNulls
-          .toSet()
-          .toList()
-        ..sort(),
+      resolutions:
+          (widths == null ? const <XmlElement>[] : Soap.all(widths, 'Width'))
+              .map((e) => int.tryParse(e.innerText.trim()))
+              .nonNulls
+              .toSet()
+              .toList()
+            ..sort(),
       colors: (color == null ? const <XmlElement>[] : Soap.all(color, 'ColorEntry'))
           .map((e) => e.innerText.trim())
           .toSet(),
@@ -170,20 +171,17 @@ class WsdClient {
     }
     final limits = capabilities.sources[source];
     if (limits == null) {
-      throw WsdException(source == ScanSource.feeder
-          ? 'The scanner has no document feeder'
-          : 'The scanner has no glass plate');
+      throw WsdException(
+        source == ScanSource.feeder ? 'The scanner has no document feeder' : 'The scanner has no glass plate',
+      );
     }
 
     final width = _atMost(a4Width, limits.maxWidth);
     final height = _atMost(a4Height, limits.maxHeight);
     final dpi = limits.resolutions.isEmpty
         ? resolution
-        : limits.resolutions
-            .reduce((a, b) => (a - resolution).abs() <= (b - resolution).abs() ? a : b);
-    final color = limits.colors.isEmpty || limits.colors.contains('RGB24')
-        ? 'RGB24'
-        : limits.colors.first;
+        : limits.resolutions.reduce((a, b) => (a - resolution).abs() <= (b - resolution).abs() ? a : b);
+    final color = limits.colors.isEmpty || limits.colors.contains('RGB24') ? 'RGB24' : limits.colors.first;
 
     return '<sca:ScanTicket>'
         '<sca:JobDescription>'

@@ -37,8 +37,14 @@ void main() {
   test('builds the call for the glass plate and for the feeder', () {
     final options = SaneOption.parse(_help);
 
-    expect(SaneScanner.arguments('dev', options, ScanSource.platen, 300),
-        ['-d', 'dev', '--format=jpeg', '--resolution=300', '--mode=Color', '--source=Flatbed']);
+    expect(SaneScanner.arguments('dev', options, ScanSource.platen, 300), [
+      '-d',
+      'dev',
+      '--format=jpeg',
+      '--resolution=300',
+      '--mode=Color',
+      '--source=Flatbed',
+    ]);
     expect(SaneScanner.arguments('dev', options, ScanSource.feeder, 150).last, '--source=ADF');
   });
 
@@ -49,13 +55,21 @@ void main() {
     --source auto|Flatbed [inactive]
 ''');
 
-    expect(SaneScanner.arguments('dev', options, ScanSource.platen, 250),
-        ['-d', 'dev', '--format=jpeg', '--resolution=200', '--mode=Color']);
+    expect(SaneScanner.arguments('dev', options, ScanSource.platen, 250), [
+      '-d',
+      'dev',
+      '--format=jpeg',
+      '--resolution=200',
+      '--mode=Color',
+    ]);
   });
 
   test('refuses the feeder of a device without one', () {
     final options = SaneOption.parse('    --source Flatbed [Flatbed]\n');
 
-    expect(() => SaneScanner.arguments('dev', options, ScanSource.feeder, 300), throwsA(isA<SaneException>()));
+    expect(
+      () => SaneScanner.arguments('dev', options, ScanSource.feeder, 300),
+      throwsA(isA<SaneException>()),
+    );
   });
 }
