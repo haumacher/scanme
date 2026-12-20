@@ -3,10 +3,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import 'escl/escl_client.dart';
 import 'escl/scanner_discovery.dart';
 import 'scan/sane_scanner.dart';
 import 'scan/scanner.dart';
+import 'wsd/wsd_discovery.dart';
 
 void main() {
   runApp(const ScanMeApp());
@@ -43,11 +43,14 @@ class _ScanPageState extends State<ScanPage> {
 
   StreamSubscription<List<DiscoveredScanner>>? _found;
   List<Scanner> _network = const [];
+  List<Scanner> _wsd = const [];
   List<Scanner> _local = const [];
   Scanner? _selected;
   StreamSubscription<Uint8List>? _scan;
   ScanSource _source = ScanSource.platen;
   String? _error;
+
+  bool _connecting = false;
 
   bool get _scanning => _scan != null;
 
@@ -61,6 +64,14 @@ class _ScanPageState extends State<ScanPage> {
       if (mounted) {
         setState(() => _local = scanners);
       }
+    });
+    WsdDiscovery.find().then((scanners) {
+      if (mounted) {
+        setState(() => _wsd = [for (final s in scanners) WsdScanner(s.name, s.serviceUri)]);
+      }
+    }).catchError((Object error) {
+      // Where multicast is not allowed, the address can still be typed in.
+      debugPrint('WSD discovery failed: $error');
     });
     _discovery.start().catchError((Object error) {
       // Without discovery the address can still be typed in.
@@ -78,10 +89,29 @@ class _ScanPageState extends State<ScanPage> {
   }
 
   Future<void> _start() async {
+    if (_scanning || _connecting) {
+      return;
+    }
     // An address typed in wins over a scanner chosen from the list.
     final address = _address.text.trim();
-    final scanner = address.isEmpty ? _selected : EsclScanner(address, EsclClient.baseUriOf(address));
-    if (scanner == null || _scanning) {
+    var scanner = _selected;
+    if (address.isNotEmpty) {
+      setState(() {
+        _connecting = true;
+        _error = null;
+      });
+      try {
+        scanner = await scannerAt(address);
+      } on Exception catch (error) {
+        scanner = null;
+        _error = error.toString();
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() => _connecting = false);
+    }
+    if (scanner == null) {
       return;
     }
     setState(() {
@@ -99,7 +129,7 @@ class _ScanPageState extends State<ScanPage> {
     }
 
     setState(() {
-      _scan = scanner.scan(_source).listen(
+      _scan = scanner!.scan(_source).listen(
         (page) => setState(() => _pages.add(page)),
         onError: (Object error) => done(error),
         onDone: done,
@@ -117,7 +147,7 @@ class _ScanPageState extends State<ScanPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scanners = [..._local, ..._network];
+    final scanners = [..._local, ..._network, ..._wsd];
     return Scaffold(
       appBar: AppBar(title: const Text('ScanMe')),
       body: Padding(
@@ -147,7 +177,7 @@ class _ScanPageState extends State<ScanPage> {
             TextField(
               controller: _address,
               decoration: const InputDecoration(
-                labelText: 'Address of an eSCL scanner',
+                labelText: 'Address of a network scanner',
                 hintText: '192.168.1.50',
                 border: OutlineInputBorder(),
               ),
@@ -173,7 +203,7 @@ class _ScanPageState extends State<ScanPage> {
               ),
             Expanded(
               child: _pages.isEmpty
-                  ? Center(child: _scanning ? const CircularProgressIndicator() : const Text('No pages yet'))
+                  ? Center(child: _scanning || _connecting ? const CircularProgressIndicator() : const Text('No pages yet'))
                   : ListView.separated(
                       itemCount: _pages.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 12),

@@ -1,6 +1,10 @@
 import 'dart:typed_data';
 
+import 'dart:io';
+
 import '../escl/escl_client.dart';
+import '../wsd/wsd_client.dart';
+import '../wsd/wsd_discovery.dart';
 
 export '../escl/escl_client.dart' show ScanSource;
 
@@ -43,4 +47,66 @@ class EsclScanner implements Scanner {
       client.close();
     }
   }
+}
+
+/// A network scanner speaking WSD-Scan (Web Services on Devices).
+class WsdScanner implements Scanner {
+  WsdScanner(this.name, this.serviceUri);
+
+  @override
+  final String name;
+
+  /// The address of the scan service of the device.
+  final Uri serviceUri;
+
+  @override
+  String get kind => 'WSD';
+
+  @override
+  Stream<Uint8List> scan(ScanSource source, {int resolution = 300}) async* {
+    final client = WsdClient(serviceUri);
+    try {
+      yield* client.scan(source, resolution: resolution);
+    } finally {
+      client.close();
+    }
+  }
+}
+
+/// No scanner answers at an address.
+class NoScannerException implements Exception {
+  NoScannerException(this.address);
+
+  final String address;
+
+  @override
+  String toString() => 'No eSCL or WSD scanner answers at $address';
+}
+
+/// The scanner at [address], which is a host name or an IP address, optionally with a port or as
+/// the complete URL of an eSCL service.
+///
+/// The device is asked for eSCL first and for WSD then.
+Future<Scanner> scannerAt(String address) async {
+  final baseUri = EsclClient.baseUriOf(address);
+  final client = EsclClient(baseUri);
+  try {
+    final capabilities = await client.capabilities().timeout(const Duration(seconds: 5));
+    return EsclScanner(capabilities.makeAndModel ?? baseUri.host, baseUri);
+  } on Exception {
+    // No eSCL there.
+  } finally {
+    client.close();
+  }
+
+  try {
+    final hosts = await InternetAddress.lookup(baseUri.host, type: InternetAddressType.IPv4);
+    final found = await WsdDiscovery.find(target: hosts.first);
+    if (found.isNotEmpty) {
+      return WsdScanner(found.first.name, found.first.serviceUri);
+    }
+  } on Exception {
+    // No WSD there either.
+  }
+  throw NoScannerException(address);
 }

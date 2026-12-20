@@ -40,12 +40,14 @@ class SaneOption {
     return numbers.reduce((a, b) => (a - wanted).abs() <= (b - wanted).abs() ? a : b);
   }
 
-  /// Reads the options out of what `scanimage -A` prints.
+  /// Reads the options that can be set out of what `scanimage -A` prints.
   static Map<String, SaneOption> parse(String help) {
     final line = RegExp(r'^\s+--([\w-]+)(?:\[=\(|\s)(\S+).*$', multiLine: true);
     return {
       for (final match in line.allMatches(help))
-        match.group(1)!: SaneOption(match.group(1)!, match.group(2)!),
+        // An option the device lists as inactive is refused when it is set.
+        if (!match.group(0)!.trimRight().endsWith('[inactive]'))
+          match.group(1)!: SaneOption(match.group(1)!, match.group(2)!),
     };
   }
 }

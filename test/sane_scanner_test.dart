@@ -42,6 +42,17 @@ void main() {
     expect(SaneScanner.arguments('dev', options, ScanSource.feeder, 150).last, '--source=ADF');
   });
 
+  test('leaves out an option the device lists as inactive', () {
+    final options = SaneOption.parse('''
+    --resolution auto||50|75|100|150|200|300|450|600dpi [300]
+    --mode auto|Color|Halftone|Gray|Lineart [Color]
+    --source auto|Flatbed [inactive]
+''');
+
+    expect(SaneScanner.arguments('dev', options, ScanSource.platen, 250),
+        ['-d', 'dev', '--format=jpeg', '--resolution=200', '--mode=Color']);
+  });
+
   test('refuses the feeder of a device without one', () {
     final options = SaneOption.parse('    --source Flatbed [Flatbed]\n');
 

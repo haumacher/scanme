@@ -10,17 +10,22 @@ server needs no access to the scanner.
 ## Ways to reach a scanner
 
 - **eSCL (AirScan)** over HTTP, found by mDNS. Works on every platform, the phone included.
+- **WSD-Scan** (Web Services on Devices), SOAP over HTTP, found by WS-Discovery. Works on every
+  platform as well. Many devices that do not speak eSCL speak this.
 - **SANE** through the program `scanimage`, on Linux only. That covers USB scanners and every
   network scanner SANE has a driver for.
 
-Not every network scanner speaks eSCL: some offer WSD-Scan only. Those work through SANE on Linux,
-but not yet from a phone.
+An address typed in by hand is asked for eSCL first and for WSD then.
+
+On iOS, searching for WSD scanners sends multicast datagrams, which needs the entitlement
+`com.apple.developer.networking.multicast` that Apple grants on request. Without it, type in the
+address of the scanner: asking a single device needs no multicast.
 
 ## State
 
-- Finding scanners (mDNS, SANE) and typing in the address of an eSCL scanner by hand.
+- Finding scanners (mDNS, WS-Discovery, SANE) and typing in the address of a network scanner by hand.
 - Scanning from the glass plate or the document feeder and showing the pages.
-- Not yet: sending the pages to a server, WSD-Scan.
+- Not yet: sending the pages to a server, scanning with the camera of a phone.
 
 ## Layout
 
@@ -28,6 +33,9 @@ but not yet from a phone.
 - `lib/scan/sane_scanner.dart` – scanning through SANE.
 - `lib/escl/escl_client.dart` – the eSCL protocol, plain Dart.
 - `lib/escl/scanner_discovery.dart` – finding eSCL scanners in the local network.
+- `lib/wsd/wsd_client.dart` – the WSD-Scan protocol, plain Dart.
+- `lib/wsd/wsd_discovery.dart` – finding WSD scanners in the local network.
+- `lib/wsd/soap.dart` – the pieces of SOAP that WSD needs.
 - `lib/main.dart` – the user interface.
 
 ## Platforms
@@ -38,3 +46,5 @@ and SANE scanners need `scanimage` (package `sane-utils`).
     flutter run -d linux
     flutter test
     dart run tool/sane_scan.dart page.jpg   # one page from the first SANE scanner
+    dart run tool/wsd_scan.dart page.jpg    # one page from the first WSD scanner
+    dart run tool/wsd_scan.dart page.jpg 192.168.1.50   # one page from the scanner at an address
