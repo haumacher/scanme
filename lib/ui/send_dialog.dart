@@ -135,7 +135,10 @@ class _SendDialogState extends State<SendDialog> {
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Where to', border: OutlineInputBorder()),
             items: [
-              const DropdownMenuItem(value: null, child: Text('Let the application decide')),
+              const DropdownMenuItem(
+                value: null,
+                child: Text('Application decides', overflow: TextOverflow.ellipsis),
+              ),
               for (final target in inbox.targets)
                 DropdownMenuItem(
                   value: target.id,
