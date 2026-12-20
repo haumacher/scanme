@@ -68,7 +68,8 @@ name.
 
 The flow is the same whatever takes the picture, a scanner or the camera: the pages come up on
 the screen, large, each with buttons that turn it or take it out; "Page" scans a further page of
-the same document; "Done" closes the document. At that moment it goes to the place the scanner
+the same document; "Done" closes the document. The camera of an Android phone takes one page at a
+time for that reason, so that pages are added in one place only. At that moment it goes to the place the scanner
 profile names, or, with "Ask every time", the question where to comes up, offering the application
 connected and the destinations. Once the document has arrived the screen is free for the next
 one; if it has not, the pages stay and Done tries again.

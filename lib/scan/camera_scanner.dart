@@ -24,12 +24,16 @@ class CameraScanner implements Scanner {
   @override
   Map<String, Object?> toJson() => {'kind': 'camera'};
 
-  /// The pages the user has taken, none if the user has left the camera without a page.
+  /// The page the user has taken, none if the user has left the camera without a page.
   ///
   /// The [options] have no meaning for a camera.
   @override
   Stream<Uint8List> scan(ScanOptions options) async* {
+    // One page at a time: further pages of a document are added on the page of ScanMe, the same
+    // way for every scanner, not in the camera as well. The camera of iOS cannot be held to one
+    // page; a limit there would only throw away what the user took beyond it.
     final result = await CunningDocumentScanner.scanDocuments(
+      noOfPages: Platform.isAndroid ? 1 : 100,
       scannerSource: ScannerSource.cameraAndGallery,
       iosScannerOptions: IosScannerOptions(imageFormat: IosImageFormat.jpg, jpgCompressionQuality: 0.8),
     );
