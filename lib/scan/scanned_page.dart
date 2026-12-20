@@ -6,7 +6,7 @@ import 'package:image/image.dart' as img;
 /// Turning does not touch the picture: it is only noted, so that turning a page several times
 /// costs no quality. The turn is worked into the picture once, when the page is handed on.
 class ScannedPage {
-  ScannedPage(this.jpeg, {this.quarterTurns = 0});
+  ScannedPage(this.jpeg, {this.quarterTurns = 0, this.dpi});
 
   /// The picture as scanned.
   final Uint8List jpeg;
@@ -14,9 +14,12 @@ class ScannedPage {
   /// By how many quarter turns clockwise the page is to be turned, 0 to 3.
   final int quarterTurns;
 
+  /// The dots per inch the page was scanned with, `null` if nobody knows, as with a photo.
+  final double? dpi;
+
   /// This page turned by a further quarter turn, clockwise or against the clock.
   ScannedPage turned({required bool clockwise}) =>
-      ScannedPage(jpeg, quarterTurns: (quarterTurns + (clockwise ? 1 : 3)) % 4);
+      ScannedPage(jpeg, quarterTurns: (quarterTurns + (clockwise ? 1 : 3)) % 4, dpi: dpi);
 
   /// The picture with the turn worked in, to be handed on. A page that is not turned is handed
   /// on as scanned.

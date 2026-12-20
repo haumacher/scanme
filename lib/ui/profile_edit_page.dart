@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../destination/destination.dart';
+import '../destination/destination_store.dart';
 import '../profile/scan_profile.dart';
 import '../scan/scanner.dart';
 import 'scanner_icon.dart';
@@ -7,9 +9,12 @@ import 'scanner_search_page.dart';
 
 /// Lets the user name a profile and say how to scan with it. Results in the [ScanProfile] to keep.
 class ProfileEditPage extends StatefulWidget {
-  const ProfileEditPage({super.key, required this.profile, this.isNew = false});
+  const ProfileEditPage({super.key, required this.profile, this.destinations, this.isNew = false});
 
   final ScanProfile profile;
+
+  /// The destinations the profile can send its scans to, `null` if they are not read yet.
+  final DestinationStore? destinations;
 
   /// Whether the profile is being set up for the first time.
   final bool isNew;
@@ -28,6 +33,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
   late bool _trim = widget.profile.trim;
   late bool _straighten = widget.profile.straighten;
   late bool _cleanEdges = widget.profile.cleanEdges;
+  late String? _destination = widget.profile.destination;
 
   @override
   void dispose() {
@@ -42,6 +48,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     trim: _trim,
     straighten: _straighten,
     cleanEdges: _cleanEdges,
+    destination: () => _destination,
   );
 
   Future<void> _changeScanner() async {
@@ -190,6 +197,39 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
             ),
             value: _cleanEdges,
             onChanged: (value) => setState(() => _cleanEdges = value),
+          ),
+          const _Label('Send the scans to'),
+          ListenableBuilder(
+            listenable: Listenable.merge([widget.destinations]),
+            builder: (context, _) {
+              final destinations = widget.destinations?.destinations ?? const <Destination>[];
+              final known =
+                  _destination == null ||
+                  _destination == ScanProfile.toApplication ||
+                  destinations.any((destination) => destination.id == _destination);
+              return DropdownButtonFormField<String?>(
+                // A destination that was removed counts as none.
+                initialValue: known ? _destination : null,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  helperText: 'With a fixed place, Send goes there without asking.',
+                ),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('Ask every time')),
+                  const DropdownMenuItem(
+                    value: ScanProfile.toApplication,
+                    child: Text('The application connected', overflow: TextOverflow.ellipsis),
+                  ),
+                  for (final destination in destinations)
+                    DropdownMenuItem(
+                      value: destination.id,
+                      child: Text(destination.name, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (value) => setState(() => _destination = value),
+              );
+            },
           ),
         ],
       ),

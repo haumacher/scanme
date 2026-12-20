@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../destination/destination_store.dart';
 import '../profile/profile_store.dart';
 import '../profile/scan_profile.dart';
 import '../scan/scanner.dart';
@@ -8,14 +9,17 @@ import 'scanner_icon.dart';
 import 'scanner_search_page.dart';
 
 /// Searches for a scanner, lets the user set it up and keeps the profile.
-Future<void> setUpScanner(BuildContext context, ProfileStore store) async {
+Future<void> setUpScanner(BuildContext context, ProfileStore store, {DestinationStore? destinations}) async {
   final navigator = Navigator.of(context);
   final scanner = await navigator.push<Scanner>(MaterialPageRoute(builder: (_) => const ScannerSearchPage()));
   if (scanner == null) {
     return;
   }
   final profile = await navigator.push<ScanProfile>(
-    MaterialPageRoute(builder: (_) => ProfileEditPage(profile: ScanProfile.of(scanner), isNew: true)),
+    MaterialPageRoute(
+      builder: (_) =>
+          ProfileEditPage(profile: ScanProfile.of(scanner), destinations: destinations, isNew: true),
+    ),
   );
   if (profile != null) {
     store.save(profile);
@@ -24,13 +28,19 @@ Future<void> setUpScanner(BuildContext context, ProfileStore store) async {
 
 /// The scanners the user has set up: add, change, copy and remove.
 class ProfilesPage extends StatelessWidget {
-  const ProfilesPage({super.key, required this.store});
+  const ProfilesPage({super.key, required this.store, this.destinations});
 
   final ProfileStore store;
 
+  /// The destinations a profile can send its scans to, `null` if they are not read yet.
+  final DestinationStore? destinations;
+
   Future<void> _edit(BuildContext context, ScanProfile profile) async {
-    final edited = await Navigator.of(context)
-        .push<ScanProfile>(MaterialPageRoute(builder: (_) => ProfileEditPage(profile: profile)));
+    final edited = await Navigator.of(context).push<ScanProfile>(
+      MaterialPageRoute(
+        builder: (_) => ProfileEditPage(profile: profile, destinations: destinations),
+      ),
+    );
     if (edited != null) {
       store.save(edited);
     }
@@ -39,8 +49,11 @@ class ProfilesPage extends StatelessWidget {
   /// A copy is the quick way to the same scanner with other settings.
   Future<void> _copy(BuildContext context, ScanProfile profile) async {
     final copy = profile.copyWith(id: ScanProfile.newId(), name: '${profile.name} (copy)');
-    final edited = await Navigator.of(context)
-        .push<ScanProfile>(MaterialPageRoute(builder: (_) => ProfileEditPage(profile: copy, isNew: true)));
+    final edited = await Navigator.of(context).push<ScanProfile>(
+      MaterialPageRoute(
+        builder: (_) => ProfileEditPage(profile: copy, destinations: destinations, isNew: true),
+      ),
+    );
     if (edited != null) {
       store.save(edited);
     }
@@ -103,7 +116,7 @@ class ProfilesPage extends StatelessWidget {
                   ],
                 ),
           floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => setUpScanner(context, store),
+            onPressed: () => setUpScanner(context, store, destinations: destinations),
             icon: const Icon(Icons.add),
             label: const Text('Add scanner'),
           ),

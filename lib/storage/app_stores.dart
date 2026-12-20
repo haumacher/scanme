@@ -5,6 +5,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../destination/destination_store.dart';
+import '../destination/share_destination.dart';
 import '../inbox/connection_store.dart';
 import 'file_secret_store.dart';
 
@@ -50,7 +52,13 @@ const secretsFileName = 'secrets.json';
 /// service runs, or it is locked and nobody is there to unlock it. The tokens are kept in a file
 /// of the application support directory then, readable by the owner only. Once that file exists
 /// it stays in use, so that the tokens do not get lost when the keyring comes and goes.
-Future<SecretStore> openSecretStore() async {
+///
+/// Everybody gets the same store, so that two writers do not overwrite each other.
+Future<SecretStore> openSecretStore() => _secretStore ??= _openSecretStore();
+
+Future<SecretStore>? _secretStore;
+
+Future<SecretStore> _openSecretStore() async {
   const keyring = KeyringSecretStore();
   if (!Platform.isLinux) {
     return keyring;
@@ -72,6 +80,14 @@ Future<SecretStore> openSecretStore() async {
   }
   debugPrint('Tokens are kept in ${file.path}');
   return FileSecretStore(file);
+}
+
+/// The store of the destinations of this installation.
+Future<DestinationStore> openDestinationStore() async {
+  final preferences = await SharedPreferences.getInstance();
+  final store = DestinationStore(PreferenceSettings(preferences), await openSecretStore());
+  await store.load(addShare: const ShareKind().supported && (Platform.isAndroid || Platform.isIOS));
+  return store;
 }
 
 /// The store of the connections of this installation.

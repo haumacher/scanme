@@ -16,6 +16,7 @@ class ScanProfile {
     this.trim = false,
     bool? straighten,
     bool? cleanEdges,
+    this.destination,
   }) : straighten = straighten ?? scanner is! CameraScanner,
        cleanEdges = cleanEdges ?? scanner is CameraScanner;
 
@@ -41,6 +42,13 @@ class ScanProfile {
   /// Whether dark rims are painted in the color of the paper after the scan. A camera leaves
   /// them where it has not cut the page out exactly, so that is the rule for a camera.
   final bool cleanEdges;
+
+  /// What stands in [destination] for the document application ScanMe is connected to.
+  static const toApplication = 'application';
+
+  /// Where the scans of this profile are sent: the identifier of a destination,
+  /// [toApplication], or `null` to ask every time.
+  final String? destination;
 
   /// Whether the settings mean something for the scanner. A camera frames the paper itself.
   bool get hasOptions => scanner is! CameraScanner;
@@ -73,6 +81,7 @@ class ScanProfile {
     bool? trim,
     bool? straighten,
     bool? cleanEdges,
+    String? Function()? destination,
   }) => ScanProfile(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -81,6 +90,7 @@ class ScanProfile {
     trim: trim ?? this.trim,
     straighten: straighten ?? this.straighten,
     cleanEdges: cleanEdges ?? this.cleanEdges,
+    destination: destination == null ? this.destination : destination(),
   );
 
   Map<String, Object?> toJson() => {
@@ -91,6 +101,7 @@ class ScanProfile {
     'trim': trim,
     'straighten': straighten,
     'cleanEdges': cleanEdges,
+    'destination': ?destination,
   };
 
   /// The profile kept as [json], or `null` if its scanner cannot be used on this device.
@@ -107,6 +118,7 @@ class ScanProfile {
       trim: json['trim'] as bool? ?? false,
       straighten: json['straighten'] as bool?,
       cleanEdges: json['cleanEdges'] as bool?,
+      destination: json['destination'] as String?,
     );
   }
 }

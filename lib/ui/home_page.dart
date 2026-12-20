@@ -3,12 +3,20 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../destination/destination.dart';
+import '../destination/destination_kinds.dart';
+import '../destination/destination_store.dart';
+import '../output/jpeg_info.dart';
 import '../profile/profile_store.dart';
 import '../profile/scan_profile.dart';
 import '../scan/page_processing.dart';
 import '../scan/scanned_page.dart';
 import '../scan/scanner.dart';
 import '../scan/scanner_features.dart';
+import '../storage/app_stores.dart';
+import 'deliver_dialog.dart';
+import 'destination_icon.dart';
+import 'destinations_page.dart';
 import 'inbox_controller.dart';
 import 'inbox_widgets.dart';
 import 'profiles_page.dart';
@@ -27,14 +35,17 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final _pages = <ScannedPage>[];
 
-  StreamSubscription<Uint8List>? _scan;
+  StreamSubscription<ScannedPage>? _scan;
   String? _error;
 
   /// The talk with the document applications ScanMe is connected to.
   final _inbox = InboxController();
   StreamSubscription<String>? _links;
 
-  /// What the application made of the pages shown, once they were handed in.
+  /// The destinations scans can be sent to, `null` until they are read.
+  DestinationStore? _destinations;
+
+  /// What became of the pages shown, once they were handed in or sent.
   String? _handedIn;
 
   bool get _scanning => _scan != null;
@@ -48,6 +59,18 @@ class _HomePageState extends State<HomePage> {
     widget.store.addListener(_tellScanners);
     _tellScanners();
     _inbox.init();
+    openDestinationStore().then(
+      (store) {
+        if (mounted) {
+          setState(() => _destinations = store);
+        } else {
+          store.dispose();
+        }
+      },
+      onError: (Object error) {
+        debugPrint('The destinations cannot be read: $error');
+      },
+    );
     _links = listenForConnectLinks((link) {
       if (mounted) {
         openConnections(context, _inbox, link: link);
@@ -61,6 +84,7 @@ class _HomePageState extends State<HomePage> {
     _scan?.cancel();
     _links?.cancel();
     _inbox.dispose();
+    _destinations?.dispose();
     super.dispose();
   }
 
@@ -110,6 +134,25 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Sends the pages shown to a destination.
+  Future<void> _sendTo(Destination destination) async {
+    final store = _destinations;
+    if (store == null) {
+      return;
+    }
+    final sent = await deliverPages(context, store, destination, _pages);
+    if (sent != null && mounted) {
+      setState(() => _handedIn = sent);
+    }
+  }
+
+  void _openDestinations() {
+    final store = _destinations;
+    if (store != null) {
+      openDestinations(context, store);
+    }
+  }
+
   void _start() {
     final profile = widget.store.selected;
     if (profile == null || _scanning) {
@@ -132,17 +175,20 @@ class _HomePageState extends State<HomePage> {
       }
     }
 
-    var pages = profile.scanner.scan(profile.options);
     final processing = profile.processing;
-    if (!processing.isNothing) {
-      pages = pages.asyncMap((page) => processPage(page, processing));
-    }
+    // How fine a page is says the page itself in the best case, else the profile. A camera has
+    // no such number.
+    final asked = profile.hasOptions ? profile.options.resolution.toDouble() : null;
+    final pages = profile.scanner.scan(profile.options).asyncMap((page) async {
+      final dpi = asked == null ? null : JpegInfo.of(page)?.dpi ?? asked;
+      return ScannedPage(await processPage(page, processing), dpi: dpi);
+    });
     setState(() {
       _error = null;
       _handedIn = null;
       _pages.clear();
       _scan = pages.listen(
-        (page) => setState(() => _pages.add(ScannedPage(page))),
+        (page) => setState(() => _pages.add(page)),
         onError: (Object error, StackTrace stack) => done(error, stack),
         onDone: done,
         cancelOnError: true,
@@ -157,7 +203,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openProfiles() {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ProfilesPage(store: widget.store)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProfilesPage(store: widget.store, destinations: _destinations),
+      ),
+    );
   }
 
   @override
@@ -181,7 +231,14 @@ class _HomePageState extends State<HomePage> {
             ),
             actions: [
               if (_pages.isNotEmpty && !_scanning)
-                TextButton.icon(onPressed: _send, icon: const Icon(Icons.send), label: const Text('Send')),
+                _SendButton(
+                  profile: profile,
+                  inbox: _inbox,
+                  destinations: _destinations,
+                  onApplication: _send,
+                  onDestination: _sendTo,
+                  onSetUp: _openDestinations,
+                ),
               InboxButton(inbox: _inbox),
               IconButton(onPressed: _openProfiles, icon: const Icon(Icons.tune), tooltip: 'Set up scanners'),
               const SizedBox(width: 4),
@@ -205,6 +262,7 @@ class _HomePageState extends State<HomePage> {
                         profile: profile,
                         enabled: !_scanning,
                         onSetUp: _openProfiles,
+                        onDestinations: _destinations == null ? null : _openDestinations,
                       ),
                     ),
                   if (_error != null) _ErrorCard(_error!, onClose: () => setState(() => _error = null)),
@@ -219,7 +277,9 @@ class _HomePageState extends State<HomePage> {
                     ),
                   Expanded(
                     child: profile == null
-                        ? _Welcome(onSetUp: () => setUpScanner(context, widget.store))
+                        ? _Welcome(
+                            onSetUp: () => setUpScanner(context, widget.store, destinations: _destinations),
+                          )
                         : _pages.isEmpty
                         ? _Empty(scanning: _scanning)
                         : _PageList(
@@ -259,12 +319,16 @@ class _ProfileMenu extends StatelessWidget {
     required this.profile,
     required this.enabled,
     required this.onSetUp,
+    required this.onDestinations,
   });
 
   final ProfileStore store;
   final ScanProfile profile;
   final bool enabled;
   final VoidCallback onSetUp;
+
+  /// Opens the destinations, `null` as long as they are not read.
+  final VoidCallback? onDestinations;
 
   @override
   Widget build(BuildContext context) {
@@ -298,6 +362,11 @@ class _ProfileMenu extends StatelessWidget {
             onPressed: onSetUp,
             child: const Text('Set up scanners…'),
           ),
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.outbox_outlined),
+            onPressed: onDestinations,
+            child: const Text('Set up destinations…'),
+          ),
         ],
         builder: (context, controller, _) => Material(
           color: theme.colorScheme.secondaryContainer,
@@ -315,6 +384,98 @@ class _ProfileMenu extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The button that sends the pages shown.
+///
+/// A profile that says where its scans go sends them there at once. Otherwise the button opens
+/// a menu with the application connected and the destinations set up.
+class _SendButton extends StatelessWidget {
+  const _SendButton({
+    required this.profile,
+    required this.inbox,
+    required this.destinations,
+    required this.onApplication,
+    required this.onDestination,
+    required this.onSetUp,
+  });
+
+  final ScanProfile? profile;
+  final InboxController inbox;
+  final DestinationStore? destinations;
+  final VoidCallback onApplication;
+  final void Function(Destination destination) onDestination;
+  final VoidCallback onSetUp;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([inbox, destinations]),
+    builder: (context, _) {
+      final application = inbox.active?.application;
+      final usable = [
+        for (final destination in destinations?.destinations ?? const <Destination>[])
+          if (destinationKind(destination.kind)?.supported ?? false) destination,
+      ];
+
+      // Where the profile sends its scans, if that place is still there.
+      final wanted = profile?.destination;
+      final fixed = usable.where((destination) => destination.id == wanted).firstOrNull;
+      if (fixed != null) {
+        return Tooltip(
+          message: 'Send to ${fixed.name}',
+          child: TextButton.icon(
+            onPressed: () => onDestination(fixed),
+            icon: Icon(destinationIcon(fixed.kind)),
+            label: const Text('Send'),
+          ),
+        );
+      }
+      if (wanted == ScanProfile.toApplication && application != null) {
+        return Tooltip(
+          message: 'Send to ${application.isEmpty ? 'the application' : application}',
+          child: TextButton.icon(
+            onPressed: onApplication,
+            icon: const Icon(Icons.send),
+            label: const Text('Send'),
+          ),
+        );
+      }
+
+      return MenuAnchor(
+        menuChildren: [
+          if (application != null)
+            MenuItemButton(
+              leadingIcon: const Icon(Icons.cloud_done_outlined),
+              onPressed: onApplication,
+              child: Text(application.isEmpty ? 'The application connected' : application),
+            ),
+          for (final destination in usable)
+            MenuItemButton(
+              leadingIcon: Icon(destinationIcon(destination.kind)),
+              onPressed: () => onDestination(destination),
+              child: Text(destination.name),
+            ),
+          if (application == null && usable.isEmpty)
+            MenuItemButton(
+              leadingIcon: const Icon(Icons.cloud_off_outlined),
+              onPressed: onApplication,
+              child: const Text('Connect an application…'),
+            ),
+          const Divider(height: 8),
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.outbox_outlined),
+            onPressed: destinations == null ? null : onSetUp,
+            child: const Text('Set up destinations…'),
+          ),
+        ],
+        builder: (context, controller, _) => TextButton.icon(
+          onPressed: () => controller.isOpen ? controller.close() : controller.open(),
+          icon: const Icon(Icons.send),
+          label: const Text('Send'),
+        ),
+      );
+    },
+  );
 }
 
 class _ErrorCard extends StatelessWidget {

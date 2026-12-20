@@ -1,7 +1,7 @@
 # ScanMe
 
 ScanMe scans paper with a network scanner and sends the pages to a document application running
-somewhere else.
+somewhere else, or as a PDF to a folder, an online disk, a document archive or another app.
 
 The scanner and the device ScanMe runs on are in the same local network, or the scanner is plugged
 into it. ScanMe drives the scanner and fetches the pages, so that the application on the remote
@@ -58,6 +58,51 @@ that turning costs no quality.
 - Not yet: opening ScanMe from a connect link on Linux and Windows, signing in with a redirect to a
   private URI scheme (see below), scanning for an application that is not the active one.
 
+## Destinations
+
+Besides a document application, a scan can be sent to a destination: a place set up once under a
+name. "Send" offers the application connected and the destinations; a scanner profile can name
+one of them, and Send then goes there without asking. Before sending, the scan gets a name, made
+up from the time if none is typed (`Scan_2026-12-20_140307`).
+
+A destination takes a scan as one PDF with all pages, or as one JPEG picture per page. The PDF
+holds the pictures as scanned, without compressing them a second time, and its pages are as large
+as the paper was (dots divided by dots per inch). A photo of the camera has no such measure: its
+longer side becomes that of A4.
+
+- **Share** opens the share dialog of the system and so reaches mail, messengers and every app
+  that takes files. Android, iOS and Windows; a Linux desktop has no such dialog. On a phone it is
+  set up from the start.
+- **Folder**. On Android the folder is chosen with the storage access framework, which also shows
+  the online disks whose apps are installed (Google Drive, Nextcloud, OneDrive, …); ScanMe keeps the
+  right to write there. On Linux and Windows it is a directory, for example one that is kept in
+  step with an online disk. Not on iOS, where "Save to Files" of the share dialog does the same.
+- **WebDAV**: Nextcloud, ownCloud, a NAS, many online disks. The address is that of the folder
+  (Nextcloud: `https://host/remote.php/dav/files/USER/Scans`), with a user name and best an app
+  password. A missing folder is made.
+- **Paperless-ngx**: the address of the archive and an API token. The scan is handed to the
+  consumer of Paperless, its name becomes the title.
+- **HTTP upload**: any server that takes a file with `PUT` (the name of the file is added to the
+  address, or put where `{name}` stands) or as a form with `POST`, optionally with an
+  `Authorization` header.
+- **SFTP**: a directory of a machine reached over SSH, with user name and password. The key of the
+  machine is remembered the first time; a machine that shows another key later is not talked to.
+- **S3 bucket**: Amazon S3 and every store that speaks its protocol (MinIO, Backblaze B2,
+  Cloudflare R2, Wasabi, Google Cloud Storage with its interoperability keys). Requests are signed
+  with AWS Signature Version 4.
+
+A file that is there already is not written over in a folder, over WebDAV and over SFTP: the new
+one gets a number (`Scan_2.pdf`). An S3 bucket and an HTTP server decide that themselves.
+
+Passwords, tokens and secret keys are kept where the tokens of the applications are (see below),
+everything else in the settings of the program. An address without `https://` in front means
+`https`; plain `http` is taken as typed, so type it only for a server in your own network.
+
+"Try the connection" asks the server without sending anything. The same can be done without the
+user interface:
+
+    dart run tool/send_to.dart webdav '{"url":"https://host/dav/Scans","user":"me","password":"…"}' scan.pdf
+
 ## Connecting to an application
 
 The cloud button in the app bar leads to the connected applications. There are three ways to add
@@ -107,6 +152,15 @@ exists it stays in use.
 - `lib/wsd/wsd_client.dart` – the WSD-Scan protocol, plain Dart.
 - `lib/wsd/wsd_discovery.dart` – finding WSD scanners in the local network.
 - `lib/wsd/soap.dart` – the pieces of SOAP that WSD needs.
+- `lib/output/pdf.dart`, `lib/output/jpeg_info.dart` – a PDF document made of JPEG pictures.
+- `lib/output/scan_files.dart` – the files a scan is handed on as, and their names.
+- `lib/destination/destination.dart` – what a destination is and what a kind of destination has to
+  say: the settings it asks for, how files get there.
+- `lib/destination/*_destination.dart` – the kinds; those for servers are plain Dart.
+- `lib/destination/destination_store.dart` – the destinations and how they are remembered.
+- `lib/ui/destinations_page.dart`, `lib/ui/destination_edit_page.dart`, `lib/ui/deliver_dialog.dart` –
+  setting destinations up and sending to one. The settings page is drawn from what the kind asks for.
+- `android/app/src/main/kotlin/…/MainActivity.kt` – choosing a folder and writing into it on Android.
 - `lib/profile/` – the profiles and where they are kept.
 - `lib/ui/` – the user interface.
 - `lib/inbox/inbox_client.dart` – the scan inbox protocol, plain Dart: devices, submissions, jobs.
@@ -139,3 +193,4 @@ libsecret (package `libsecret-1-dev`), running needs `libsecret-1-0`.
     dart run tool/wsd_scan.dart page.jpg    # one page from the first WSD scanner
     dart run tool/wsd_scan.dart page.jpg 192.168.1.50   # one page from the scanner at an address
     dart run tool/inbox_send.dart https://host/app <token> page.jpg   # hand pictures in at a scan inbox
+    dart run tool/send_to.dart sftp '{"host":"nas","user":"me","password":"…"}'   # try a destination
