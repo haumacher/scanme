@@ -242,6 +242,72 @@ void main() {
     });
   });
 
+  group('The destination of a connect link', () {
+    const kind = WebDavKind();
+    const settings = {'url': 'https://dav.example.com/inbox/', 'user': 'scanner', 'password': 'made-up-2'};
+
+    Destination inbox(String id, {String url = 'https://dav.example.com/inbox/', String user = 'scanner'}) =>
+        Destination(
+          id: id,
+          name: 'Inbox',
+          kind: 'webdav',
+          settings: {'url': url, 'user': user},
+          secrets: const {'password': 'made-up-1'},
+        );
+
+    test('is the one of the same kind, address and user name', () {
+      final same = inbox('a');
+      expect(destinationOfLink([same], kind, settings), same);
+    });
+
+    test('is none with another user name, another folder or another kind', () {
+      expect(destinationOfLink([inbox('a', user: 'other')], kind, settings), isNull);
+      expect(destinationOfLink([inbox('a', user: '')], kind, settings), isNull);
+      expect(destinationOfLink([inbox('a', url: 'https://dav.example.com/other/')], kind, settings), isNull);
+      expect(
+        destinationOfLink([inbox('a', url: 'https://dav.example.com/inbox/2026/')], kind, settings),
+        isNull,
+      );
+      expect(destinationOfLink([inbox('a', url: 'http://dav.example.com/inbox/')], kind, settings), isNull);
+
+      final upload = Destination(id: 'a', name: 'Inbox', kind: 'http', settings: inbox('a').settings);
+      expect(destinationOfLink([upload], kind, settings), isNull);
+      // A kind without connect links has no destination of a link.
+      expect(destinationOfLink([upload], const HttpUploadKind(), settings), isNull);
+    });
+
+    test('is none where there is no destination, or none with an address', () {
+      expect(destinationOfLink(const [], kind, settings), isNull);
+      expect(destinationOfLink([inbox('a', url: '')], kind, {'user': 'scanner'}), isNull);
+    });
+
+    test('is the second of two if that is the one', () {
+      final first = inbox('a', url: 'https://dav.example.com/archive/');
+      final second = inbox('b');
+      expect(destinationOfLink([first, second], kind, settings), second);
+    });
+
+    test('is found whatever way the same address is written', () {
+      for (final url in [
+        'https://dav.example.com/inbox',
+        'dav.example.com/inbox/',
+        'https://DAV.example.com:443/inbox/',
+        ' https://dav.example.com/inbox/ ',
+      ]) {
+        expect(destinationOfLink([inbox('a', url: url)], kind, settings)?.id, 'a', reason: url);
+      }
+      // A user name is taken as it is written.
+      expect(destinationOfLink([inbox('a', user: 'Scanner')], kind, settings), isNull);
+    });
+
+    test('is found by a code without a user name where the destination has none', () async {
+      final open = inbox('a', user: '');
+      final found = await kind.settingsOfLink('davs://dav.example.com/inbox#Inbox');
+      expect(destinationOfLink([open], kind, found), open);
+      expect(destinationOfLink([inbox('b')], kind, found), isNull);
+    });
+  });
+
   group('Paperless-ngx', () {
     final archive = destination('paperless', {'url': 'paperless.example.com/'}, {'token': 'abc'});
 

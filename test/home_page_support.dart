@@ -35,7 +35,7 @@ class FakeScanner implements Scanner {
 /// at the top of the window.
 ///
 /// The system is replaced as far as the page asks it: the settings are empty, the keyring keeps
-/// what it is given for the test, and no link opens the application.
+/// what it is given for the test, and no link opens the application but one of [openWithLink].
 Future<ProfileStore> pumpHomePage(
   WidgetTester tester, {
   required Size size,
@@ -58,9 +58,20 @@ Future<ProfileStore> pumpHomePage(
     store.select(store.profiles.first);
   }
   await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
-  // The destinations are read.
+  // The destinations are read, which a pump alone does not wait for: reading them takes a turn
+  // outside of the time of the test.
+  await tester.runAsync(() async {});
   await tester.pump();
   return store;
+}
+
+/// Where the system hands over the links ScanMe is opened with, `null` while nobody listens.
+MockStreamHandlerEventSink? _links;
+
+/// Opens ScanMe with a link, as the system does for a QR code read by the camera app.
+Future<void> openWithLink(WidgetTester tester, String link) async {
+  _links!.success(link);
+  await tester.pumpAndSettle();
 }
 
 Future<void> _replaceSystem(WidgetTester tester) async {
@@ -96,8 +107,13 @@ Future<void> _replaceSystem(WidgetTester tester) async {
 
   messenger.setMockStreamHandler(
     const EventChannel('com.llfbandit.app_links/events'),
-    MockStreamHandler.inline(onListen: (_, _) {}),
+    MockStreamHandler.inline(
+      onListen: (_, events) {
+        _links = events;
+      },
+    ),
   );
+  addTearDown(() => _links = null);
 
   // Where the tokens are kept is found out with files, which a test has to wait for outside of
   // its own time. It is found out once for all tests.

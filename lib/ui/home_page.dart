@@ -93,7 +93,8 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  /// Sets a destination up from a link another program opened ScanMe with.
+  /// Sets a destination up from a link another program opened ScanMe with, or brings the one up
+  /// to date that the link is for.
   Future<void> _openLink(String link) async {
     final store = _destinations ?? await openDestinationStore();
     if (mounted) {
@@ -327,7 +328,26 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             actions: [
-              IconButton(onPressed: _openProfiles, icon: const Icon(Icons.tune), tooltip: 'Set up scanners'),
+              MenuAnchor(
+                menuChildren: [
+                  MenuItemButton(
+                    leadingIcon: const Icon(Icons.document_scanner_outlined),
+                    onPressed: _openProfiles,
+                    child: const Text('Scanners'),
+                  ),
+                  MenuItemButton(
+                    leadingIcon: const Icon(Icons.outbox_outlined),
+                    // Not before the destinations are read.
+                    onPressed: _destinations == null ? null : _openDestinations,
+                    child: const Text('Destinations'),
+                  ),
+                ],
+                builder: (context, controller, _) => IconButton(
+                  onPressed: () => controller.isOpen ? controller.close() : controller.open(),
+                  icon: const Icon(Icons.tune),
+                  tooltip: 'Settings',
+                ),
+              ),
               const SizedBox(width: 4),
             ],
             bottom: PreferredSize(
@@ -344,13 +364,7 @@ class _HomePageState extends State<HomePage> {
                   if (profile != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      child: _ProfileMenu(
-                        store: widget.store,
-                        profile: profile,
-                        enabled: !_scanning,
-                        onSetUp: _openProfiles,
-                        onDestinations: _destinations == null ? null : _openDestinations,
-                      ),
+                      child: _ProfileMenu(store: widget.store, profile: profile, enabled: !_scanning),
                     ),
                   if (_error != null) _ErrorCard(_error!, onClose: () => setState(() => _error = null)),
                   if (_handedIn != null)
@@ -438,21 +452,11 @@ class _HomePageState extends State<HomePage> {
 
 /// Shows the profile in use and opens the menu to choose another one.
 class _ProfileMenu extends StatelessWidget {
-  const _ProfileMenu({
-    required this.store,
-    required this.profile,
-    required this.enabled,
-    required this.onSetUp,
-    required this.onDestinations,
-  });
+  const _ProfileMenu({required this.store, required this.profile, required this.enabled});
 
   final ProfileStore store;
   final ScanProfile profile;
   final bool enabled;
-  final VoidCallback onSetUp;
-
-  /// Opens the destinations, `null` as long as they are not read.
-  final VoidCallback? onDestinations;
 
   @override
   Widget build(BuildContext context) {
@@ -480,17 +484,6 @@ class _ProfileMenu extends StatelessWidget {
                 ),
               ),
             ),
-          const Divider(height: 8),
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.tune),
-            onPressed: onSetUp,
-            child: const Text('Set up scanners…'),
-          ),
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.outbox_outlined),
-            onPressed: onDestinations,
-            child: const Text('Set up destinations…'),
-          ),
         ],
         builder: (context, controller, _) => Material(
           color: theme.colorScheme.secondaryContainer,

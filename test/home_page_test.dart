@@ -97,4 +97,86 @@ void main() {
     expect(tester.getCenter(_blockOf(put)).dx, moreOrLessEquals(210, epsilon: 1));
     expect(tester.takeException(), isNull);
   });
+
+  group('The settings', () {
+    testWidgets('are a menu of the app bar that opens the scanners', (tester) async {
+      await pumpHomePage(tester, size: _portrait, scanners: [FakeScanner()]);
+      expect(find.text('Scanners'), findsNothing);
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(MenuItemButton, 'Scanners'), findsOneWidget);
+      expect(find.widgetWithText(MenuItemButton, 'Destinations'), findsOneWidget);
+      expect(find.byType(MenuItemButton), findsNWidgets(2));
+
+      await tester.tap(find.text('Scanners'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Scanners'), findsOneWidget);
+      expect(find.text('Add scanner'), findsOneWidget);
+    });
+
+    testWidgets('are a menu of the app bar that opens the destinations', (tester) async {
+      await pumpHomePage(tester, size: _portrait, scanners: [FakeScanner()]);
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Destinations'));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(AppBar, 'Destinations'), findsOneWidget);
+      expect(find.text('Add destination'), findsOneWidget);
+    });
+
+    testWidgets('are there before a scanner is set up', (tester) async {
+      await pumpHomePage(tester, size: _portrait);
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsNWidgets(2));
+      // The welcome page keeps its own way to the scanners.
+      expect(find.text('Find scanners'), findsOneWidget);
+    });
+  });
+
+  testWidgets('the menu of the scanner lists the scanner profiles only', (tester) async {
+    final scanners = [FakeScanner(name: 'Letters'), FakeScanner(name: 'Photos')];
+    final store = await pumpHomePage(tester, size: _portrait, scanners: scanners);
+
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MenuItemButton), findsNWidgets(2));
+    expect(find.widgetWithText(MenuItemButton, 'Letters'), findsOneWidget);
+    expect(find.widgetWithText(MenuItemButton, 'Photos'), findsOneWidget);
+    expect(find.textContaining('Set up'), findsNothing);
+    expect(find.byType(Divider), findsNothing);
+
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Photos'));
+    await tester.pumpAndSettle();
+    expect(store.selected?.name, 'Photos');
+  });
+
+  testWidgets('a link ScanMe is opened with twice leaves one destination, with the new password', (
+    tester,
+  ) async {
+    await pumpHomePage(tester, size: const Size(600, 1600), scanners: [FakeScanner()]);
+
+    await openWithLink(tester, 'davs://scanner:made-up-1@dav.example.com/inbox/#Documents');
+    expect(find.text('Set up destination'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    await openWithLink(tester, 'davs://scanner:made-up-2@dav.example.com/inbox/#Documents');
+    expect(find.textContaining('The code is for Documents'), findsOneWidget);
+    final password = find.widgetWithText(TextField, 'Password (optional)');
+    expect(tester.widget<TextField>(password).controller!.text, 'made-up-2');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Destinations'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('dav.example.com/inbox'), findsOneWidget);
+  });
 }

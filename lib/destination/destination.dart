@@ -188,14 +188,11 @@ abstract class DestinationKind {
   /// Whether [check] can tell something before the first scan is sent.
   bool get canCheck => false;
 
-  /// What a connect link of this kind is and where to get it, for the user. `null` if the kind
-  /// has no such links.
+  /// Whether [text] is a connect link of this kind. A kind that has no such links says no to
+  /// every text.
   ///
   /// A connect link holds the settings of a destination in one line of text, which a server
   /// shows as QR code or to be copied.
-  String? get linkHelp => null;
-
-  /// Whether [text] is a connect link of this kind.
   bool isLink(String text) => false;
 
   /// The key [settingsOfLink] gives the name under that a link has for its destination.
@@ -207,6 +204,11 @@ abstract class DestinationKind {
   /// Throws a [DeliveryException] if the link cannot be used.
   Future<Map<String, String>> settingsOfLink(String link) =>
       throw const DeliveryException('This kind of destination has no connect links.');
+
+  /// Whether [settings], as [settingsOfLink] gives them, are those of the place [destination]
+  /// sends to already, with another password perhaps. A link with such settings is one for
+  /// [destination], not for a new one.
+  bool isSamePlace(Destination destination, Map<String, String> settings) => false;
 
   /// Where the destination is, in a few words, for a list of destinations.
   String placeOf(Destination destination);
@@ -238,3 +240,18 @@ abstract class DestinationKind {
 /// Documents."
 String delivered(List<String> names, String where) =>
     names.length == 1 ? '${names.single} is $where.' : '${names.length} files are $where.';
+
+/// The one of [destinations] that a connect link of [kind] is for, whose settings are [settings]
+/// as [DestinationKind.settingsOfLink] gives them. `null` if the link is for none of them.
+Destination? destinationOfLink(
+  Iterable<Destination> destinations,
+  DestinationKind kind,
+  Map<String, String> settings,
+) {
+  for (final destination in destinations) {
+    if (destination.kind == kind.id && kind.isSamePlace(destination, settings)) {
+      return destination;
+    }
+  }
+  return null;
+}

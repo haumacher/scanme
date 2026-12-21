@@ -80,7 +80,8 @@ paper always lies the same wrong way on. It cannot be told top from bottom by it
 
 ## Destinations
 
-A scan is sent to a destination: a place set up once under a name.
+A scan is sent to a destination: a place set up once under a name. The button "Settings" of the
+app bar opens a menu with the scanners and the destinations.
 
 The flow is the same whatever takes the picture, a scanner or the camera: the pages come up on
 the screen, large, each with buttons that turn it or take it out; "Page" scans a further page of
@@ -112,9 +113,10 @@ longer side becomes that of A4.
   (Nextcloud: `https://host/remote.php/dav/files/USER/Scans`), with a user name and best an app
   password. A missing folder is made.
   For Nextcloud there is a shorter way: under Settings, Security, Nextcloud creates an app
-  password and shows it as "QR code for mobile apps". On a phone, "Scan QR code" reads it; anywhere,
-  the text of the code (`nc://login/user:…&password:…&server:…`) can be pasted into the address.
-  ScanMe asks the server for the user ID of the account and fills in the folder `Scans` of it.
+  password and shows it as "QR code for mobile apps". On a phone, "Scan a QR code" where a
+  destination is added reads it; anywhere, the text of the code
+  (`nc://login/user:…&password:…&server:…`) can be pasted into the address. ScanMe asks the server
+  for the user ID of the account and fills in the folder `Scans` of it.
 - **Paperless-ngx**: the address of the archive and an API token. The scan is handed to the
   consumer of Paperless, its name becomes the title.
 - **HTTP upload**: any server that takes a file with `PUT` (the name of the file is added to the
@@ -158,6 +160,13 @@ forms are understood, both for the kind WebDAV:
   folder, makes an access token and shows the code.
 - **Nextcloud:** the code "Show QR code for mobile apps" of an app password,
   `nc://login/user:…&password:…&server:…`. ScanMe asks the server for the folder of the account.
+
+A code for a destination that is set up already brings that one up to date instead of adding a
+second one, for example after the server made a new password: its settings page opens with the
+settings of the code, and its name, its format and how it names scans stay. A destination is the
+one of the code if it is of the same kind and has the same address of the folder and the same
+user name. That holds for a code scanned in ScanMe, for one the camera app opens ScanMe with, and
+for the text of a code pasted where a destination is added.
 
 Secrets are kept in the keyring of the system (Keystore, Keychain, the credential store of Windows,
 the secret service of a Linux desktop through libsecret), everything else in the settings of the

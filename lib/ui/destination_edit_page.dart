@@ -10,12 +10,17 @@ import '../destination/folder_destination.dart';
 import '../destination/sftp_destination.dart';
 import '../output/scan_files.dart';
 import 'destination_icon.dart';
-import 'qr_scan_page.dart';
 
 /// Lets the user name a destination and enter what its kind asks for. Results in the
 /// [Destination] to keep.
 class DestinationEditPage extends StatefulWidget {
-  const DestinationEditPage({super.key, required this.destination, this.isNew = false, this.link});
+  const DestinationEditPage({
+    super.key,
+    required this.destination,
+    this.isNew = false,
+    this.link,
+    this.existing,
+  });
 
   final Destination destination;
 
@@ -25,45 +30,43 @@ class DestinationEditPage extends StatefulWidget {
   /// Whether the destination is being set up for the first time.
   final bool isNew;
 
+  /// Finds the destination that is there already for the settings a connect link holds, `null`
+  /// if there is none. That one is edited then in place of [destination]: the link brings it up
+  /// to date.
+  final Destination? Function(Map<String, String> settings)? existing;
+
   @override
   State<DestinationEditPage> createState() => _DestinationEditPageState();
 }
 
 class _DestinationEditPageState extends State<DestinationEditPage> {
   late final DestinationKind _kind = destinationKind(widget.destination.kind)!;
-  late final _name = TextEditingController(text: widget.destination.name);
+
+  /// The destination being edited: the one the page was opened with, or the one a connect link
+  /// turned out to be for.
+  late Destination _destination;
+  late bool _isNew = widget.isNew;
+
+  final _name = TextEditingController();
   late final _texts = {
     for (final field in _kind.fields)
       if (field.type != FieldType.folder &&
           field.type != FieldType.choice &&
           field.type != FieldType.privateKey)
-        field.key: TextEditingController(text: widget.destination[field.key]),
+        field.key: TextEditingController(),
   };
-  late final _choices = {
-    for (final field in _kind.fields)
-      if (field.type == FieldType.choice)
-        field.key: field.choices.containsKey(widget.destination[field.key])
-            ? widget.destination[field.key]
-            : field.initial ?? field.choices.keys.first,
-  };
+  final _choices = <String, String>{};
 
   /// The private keys, by the keys of their fields.
-  late final _keys = {
-    for (final field in _kind.fields)
-      if (field.type == FieldType.privateKey) field.key: widget.destination[field.key],
-  };
-  late String _folder = widget.destination['folder'];
-  late String _folderLabel = widget.destination['folderLabel'];
-  late OutputFormat _format = widget.destination.format;
-  late final _pattern = TextEditingController(text: widget.destination.namePattern);
-  late bool _askName = widget.destination.askName;
+  final _keys = <String, String>{};
+  String _folder = '';
+  String _folderLabel = '';
+  OutputFormat _format = OutputFormat.pdf;
+  final _pattern = TextEditingController();
+  bool _askName = false;
 
   /// What a delivery or a check has found out and wants kept, such as the key of a server.
-  late final _remembered = <String, String>{
-    for (final entry in widget.destination.settings.entries)
-      if (!_kind.fields.any((field) => field.key == entry.key) && entry.key != 'folderLabel')
-        entry.key: entry.value,
-  };
+  final _remembered = <String, String>{};
 
   final _shown = <String>{};
   bool _checking = false;
@@ -77,6 +80,7 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
   @override
   void initState() {
     super.initState();
+    _show(widget.destination);
     final link = widget.link;
     if (link != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _useLink(link));
@@ -91,6 +95,38 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  /// Shows [destination] to be edited.
+  void _show(Destination destination) {
+    _destination = destination;
+    _name.text = destination.name;
+    for (final field in _kind.fields) {
+      switch (field.type) {
+        case FieldType.folder:
+          break;
+        case FieldType.choice:
+          _choices[field.key] = field.choices.containsKey(destination[field.key])
+              ? destination[field.key]
+              : field.initial ?? field.choices.keys.first;
+        case FieldType.privateKey:
+          _keys[field.key] = destination[field.key];
+        case FieldType.text || FieldType.url || FieldType.number || FieldType.secret:
+          _texts[field.key]!.text = destination[field.key];
+      }
+    }
+    _folder = destination['folder'];
+    _folderLabel = destination['folderLabel'];
+    _format = destination.format;
+    _pattern.text = destination.namePattern;
+    _askName = destination.askName;
+    _remembered
+      ..clear()
+      ..addAll({
+        for (final entry in destination.settings.entries)
+          if (!_kind.fields.any((field) => field.key == entry.key) && entry.key != 'folderLabel')
+            entry.key: entry.value,
+      });
   }
 
   Destination get _edited {
@@ -122,7 +158,7 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
           }
       }
     }
-    final draft = widget.destination.copyWith(
+    final draft = _destination.copyWith(
       settings: settings,
       secrets: secrets,
       format: _format,
@@ -155,19 +191,9 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
     }
   }
 
-  /// Reads a connect link with the camera.
-  Future<void> _scanLink() async {
-    final link = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => QrScanPage(title: 'Scan QR code', help: _kind.linkHelp!, accepts: _kind.isLink),
-      ),
-    );
-    if (link != null) {
-      await _useLink(link);
-    }
-  }
-
-  /// Fills the settings in from a connect link.
+  /// Fills the settings in from a connect link. Where the link is for a destination that is
+  /// there already, that one is edited from now on: its name, its format and how it names scans
+  /// stay, and so does its identifier, by which scanner profiles send to it.
   Future<void> _useLink(String link) async {
     setState(() {
       _linking = true;
@@ -179,15 +205,23 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
       if (!mounted) {
         return;
       }
+      final existing = widget.existing?.call(found);
       setState(() {
+        if (existing != null && existing.id != _destination.id) {
+          _show(existing);
+          _isNew = false;
+        }
         for (final entry in found.entries) {
           _texts[entry.key]?.text = entry.value;
         }
         final name = found[DestinationKind.nameOfLink];
-        if (name != null && _name.text.isEmpty) {
+        if (name != null && existing == null && _name.text.isEmpty) {
           _name.text = name;
         }
-        _checked = 'The settings are filled in from the code. Change the folder if you like, then save.';
+        _checked = existing == null
+            ? 'The settings are filled in from the code. Change the folder if you like, then save.'
+            : 'The code is for ${existing.name}, which is set up already. Its settings are filled in '
+                  'from the code: look at them, then save.';
       });
     } on Object catch (error) {
       if (mounted) {
@@ -420,8 +454,6 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
           controller: _texts[field.key],
           onChanged: secret
               ? (_) => setState(() {})
-              : _kind.linkHelp == null
-              ? null
               : (text) {
                   // A connect link pasted into a field stands for all the settings. A link that
                   // is being typed is not complete yet: that one counts when it is confirmed.
@@ -431,7 +463,7 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
                     _useLink(text);
                   }
                 },
-          onSubmitted: secret || _kind.linkHelp == null
+          onSubmitted: secret
               ? null
               : (text) {
                   if (!_linking && _kind.isLink(text)) {
@@ -452,7 +484,7 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
             labelText: label,
             hintText: field.hint,
             helperText: field.helper,
-            helperMaxLines: 4,
+            helperMaxLines: 6,
             border: const OutlineInputBorder(),
             suffixIcon: secret
                 ? IconButton(
@@ -472,7 +504,7 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.isNew ? 'Set up destination' : 'Destination'),
+        title: Text(_isNew ? 'Set up destination' : 'Destination'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -500,38 +532,8 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
             ),
             textCapitalization: TextCapitalization.sentences,
           ),
-          if (_kind.linkHelp != null) ...[
-            const SizedBox(height: 16),
-            Card.outlined(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(_kind.linkHelp!),
-                    const SizedBox(height: 4),
-                    Text(
-                      canScanQrCodes
-                          ? 'Scan that code, or paste its text into the address below.'
-                          : 'Paste the text of that code into the address below.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    if (canScanQrCodes) ...[
-                      const SizedBox(height: 12),
-                      FilledButton.tonalIcon(
-                        onPressed: _linking ? null : _scanLink,
-                        icon: const Icon(Icons.qr_code_scanner),
-                        label: const Text('Scan QR code'),
-                      ),
-                    ],
-                    if (_linking)
-                      const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
-                  ],
-                ),
-              ),
-            ),
-          ],
+          // The settings of a connect link are being found out, which may ask the server.
+          if (_linking) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
           for (final field in _kind.fields) ...[const SizedBox(height: 16), _field(field)],
           Padding(
             padding: const EdgeInsets.only(top: 20, bottom: 8),

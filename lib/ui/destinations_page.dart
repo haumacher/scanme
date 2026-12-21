@@ -41,7 +41,8 @@ StreamSubscription<String>? listenForLinks(void Function(String link) onLink) {
 }
 
 /// Sets a destination up from a connect link: the settings are filled in, the user looks at
-/// them and saves.
+/// them and saves. A link for a destination that is there already fills its settings in
+/// instead, so that it is brought up to date and no second one is added.
 ///
 /// Answers the destination kept, `null` if none was.
 Future<Destination?> setUpDestinationFromLink(
@@ -76,6 +77,9 @@ Future<Destination?> _setUp(
         ),
         isNew: true,
         link: link,
+        // What a link is for is known once its settings are, which the page finds out. That holds
+        // for a link pasted into the page as well.
+        existing: (settings) => destinationOfLink(store.destinations, kind, settings),
       ),
     ),
   );
@@ -108,7 +112,7 @@ Future<Destination?> setUpDestination(BuildContext context, DestinationStore sto
             ListTile(
               leading: const Icon(Icons.qr_code_scanner),
               title: const Text('Scan a QR code'),
-              subtitle: const Text('That Nextcloud or another application shows to connect a device'),
+              subtitle: const Text('Shown by the application the scans should go to'),
               onTap: () => Navigator.pop(context, scan),
             ),
             const Divider(height: 8),

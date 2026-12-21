@@ -30,7 +30,7 @@ class WebDavKind extends DestinationKind {
       hint: 'https://cloud.example.com/remote.php/dav/files/me/Scans',
       helper:
           'Nextcloud: the address of the server, then /remote.php/dav/files/, your user name and the folder. '
-          'A folder that is not there yet is made.',
+          'A folder that is not there yet is made. The text of a connect code can be pasted here as well.',
     ),
     DestinationField('user', 'User name', optional: true),
     DestinationField(
@@ -44,12 +44,6 @@ class WebDavKind extends DestinationKind {
 
   @override
   bool get canCheck => true;
-
-  @override
-  String get linkHelp =>
-      'Nextcloud: open Settings, Security in the browser, create an app password for ScanMe and choose '
-      '"Show QR code for mobile apps". Other applications show a code for their WebDAV folder where '
-      'they let you connect a device.';
 
   /// The folder of a Nextcloud account the scans go to as long as the user names no other.
   static const nextcloudFolder = 'Scans';
@@ -113,6 +107,22 @@ class WebDavKind extends DestinationKind {
         'password': login.password,
       };
     });
+  }
+
+  /// The same folder under the same user name. The addresses are compared as they are used, not
+  /// as they are written: `https` where no scheme is given, and a slash at the end or none.
+  @override
+  bool isSamePlace(Destination destination, Map<String, String> settings) {
+    final folder = _folderOrNull(destination['url']);
+    return folder != null &&
+        folder == _folderOrNull(settings['url'] ?? '') &&
+        destination['user'] == (settings['user'] ?? '').trim();
+  }
+
+  /// The address of the folder that [typed] means, `null` if it is no address of a server.
+  static Uri? _folderOrNull(String typed) {
+    final address = addressOrNull(typed);
+    return address == null ? null : asFolder(address);
   }
 
   @override
