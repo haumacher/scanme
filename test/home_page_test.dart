@@ -379,6 +379,22 @@ void main() {
     expect(find.text('Page 4'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('lets the welcome page and the text without a page scroll in a window too low for them', (
+    tester,
+  ) async {
+    // A phone held crosswise: the welcome page is higher than what the app bar leaves.
+    await pumpHomePage(tester, size: const Size(800, 300));
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Find scanners'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Find scanners')).bottom, lessThanOrEqualTo(300));
+    expect(tester.getRect(find.text('Find scanners')).top, greaterThan(56));
+
+    await pumpHomePage(tester, size: const Size(800, 200), scanners: [FakeScanner()]);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Put the paper in place and press Scan.'), findsOneWidget);
+  });
 }
 
 /// The list of the pages of the document.

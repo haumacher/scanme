@@ -682,7 +682,8 @@ class _CenteredInWindow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomSingleChildLayout(
     delegate: _CenteredInWindowLayout(MediaQuery.sizeOf(context).height),
-    child: child,
+    // What is higher than the area can be scrolled, so that all of it can be reached.
+    child: SingleChildScrollView(child: child),
   );
 }
 
