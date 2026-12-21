@@ -1,11 +1,11 @@
 # ScanMe
 
-ScanMe scans paper with a network scanner and sends the pages to a document application running
-somewhere else, or as a PDF to a folder, an online disk, a document archive or another app.
+ScanMe scans paper with a network scanner or the camera of a phone and sends the pages as a PDF
+to a folder, an online disk, a document archive, a document application or another app.
 
 The scanner and the device ScanMe runs on are in the same local network, or the scanner is plugged
-into it. ScanMe drives the scanner and fetches the pages, so that the application on the remote
-server needs no access to the scanner.
+into it. ScanMe drives the scanner and fetches the pages, so that a server somewhere else needs
+no access to the scanner.
 
 ## Ways to reach a scanner
 
@@ -74,26 +74,20 @@ paper always lies the same wrong way on. It cannot be told top from bottom by it
 
 - Finding scanners (mDNS, WS-Discovery, SANE) and typing in the address of a network scanner by hand.
 - Setting up profiles, scanning with the profile chosen and showing the pages.
-- Connecting to document applications that have a scan inbox (the TopLogic module `tl-scan-inbox`),
-  several of them, one being the active one.
-- Sending the pages shown to the active application, to a place the application offers or wherever
-  the application decides.
-- Scanning on request: while ScanMe is open, the active application knows the scanners of the
-  profiles set up and can ask one of them to scan. The pages go straight back to the person who asked.
-- Not yet: opening ScanMe from a connect link on Linux and Windows, signing in with a redirect to a
-  private URI scheme (see below), scanning for an application that is not the active one.
+- Sending a document to a destination, see below. ScanMe knows no application in particular: an
+  application that wants scans offers a folder over WebDAV and shows a code to connect.
+- Not yet: opening ScanMe from a connect link on Linux and Windows.
 
 ## Destinations
 
-Besides a document application, a scan can be sent to a destination: a place set up once under a
-name.
+A scan is sent to a destination: a place set up once under a name.
 
 The flow is the same whatever takes the picture, a scanner or the camera: the pages come up on
 the screen, large, each with buttons that turn it or take it out; "Page" scans a further page of
 the same document; "Done" closes the document. The camera takes one picture at a time, so that
 pages are added in one place only. At that moment it goes to the place the scanner
-profile names, or, with "Ask every time", the question where to comes up, offering the application
-connected and the destinations. Once the document has arrived the screen is free for the next
+profile names, or, with "Ask every time", the question where to comes up, offering the
+destinations. Once the document has arrived the screen is free for the next
 one; if it has not, the pages stay and Done tries again.
 
 A destination says how a scan sent there is called: a pattern that may hold `{date}`
@@ -139,7 +133,7 @@ longer side becomes that of A4.
 A file that is there already is not written over in a folder, over WebDAV and over SFTP: the new
 one gets a number (`Scan_2.pdf`). An S3 bucket and an HTTP server decide that themselves.
 
-Passwords, tokens and secret keys are kept where the tokens of the applications are (see below),
+Passwords, tokens and secret keys are kept in the keyring of the system (see below),
 everything else in the settings of the program. An address without `https://` in front means
 `https`; plain `http` is taken as typed, so type it only for a server in your own network.
 
@@ -148,35 +142,26 @@ user interface:
 
     dart run tool/send_to.dart webdav '{"url":"https://host/dav/Scans","user":"me","password":"…"}' scan.pdf
 
-## Connecting to an application
+## Connecting to a server with a code
 
-The cloud button in the app bar leads to the connected applications. There are three ways to add
-one:
+A server can hand the settings of a destination over in one line of text, shown as QR code:
+"Scan a QR code" where a destination is added reads it with the camera, and the settings are
+filled in to be looked at and saved. The line can be pasted into the address field as well. Two
+forms are understood, both for the kind WebDAV:
 
-- **Address and sign-in.** Type in the address of the application (`documents.example.com/app`),
-  look it up and choose "Sign in". The browser opens, you sign in at the application and allow
-  ScanMe to hand in scans. ScanMe gets a token that it renews by itself (OAuth 2.1 with PKCE; ScanMe
-  registers itself at the application as a public client).
-- **Address and access token.** Create a personal access token with the permission
-  `scan-inbox:submit` in the application and paste it below the address. This also works with
-  applications that do not let clients sign in.
-- **Connect link.** The application shows a link `scanme://connect?url=...&token=...`, also as QR
-  code. On a phone, scanning the code with the camera app opens ScanMe; on any device the link can
-  be pasted into the address field. ScanMe shows which application answers before it connects. A
-  link without a token leads to the sign-in.
+- **A WebDAV folder:** `davs://<name>:<password>@<server>/<folder>/#<what to call it>`. `dav` and
+  `davs` are what the file managers of Linux desktops call WebDAV over HTTP and over HTTPS;
+  `webdav` and `webdavs` mean the same. The password is best one the server made for this device
+  alone, which can be taken back there; name and password are written with `%` before what has a
+  meaning in an address. On Android and iOS, scanning such a code with the camera app opens
+  ScanMe. This is how a document application connects ScanMe: it offers its inbox as a WebDAV
+  folder, makes an access token and shows the code.
+- **Nextcloud:** the code "Show QR code for mobile apps" of an app password,
+  `nc://login/user:…&password:…&server:…`. ScanMe asks the server for the folder of the account.
 
-The address is reached over `https`. Plain `http` has to be typed in and is taken only for this
-machine and for addresses of the local network.
-
-Signing in sends the browser back to a port on `127.0.0.1` that ScanMe opens for that moment. That
-needs ScanMe to stay alive while the browser is in front, which a phone does not promise (iOS above
-all). The way out is a redirect to a private URI scheme, which the application does not accept yet;
-`RedirectStrategy` in `lib/inbox/oauth.dart` is where it goes. Until then the access token or the
-connect link is the safe way on a phone.
-
-Tokens are kept in the keyring of the system (Keystore, Keychain, the credential store of Windows,
+Secrets are kept in the keyring of the system (Keystore, Keychain, the credential store of Windows,
 the secret service of a Linux desktop through libsecret), everything else in the settings of the
-program. Where a Linux machine has no secret service that can be used, the tokens are kept
+program. Where a Linux machine has no secret service that can be used, they are kept
 **unencrypted** in the file `secrets.json` in the application support directory
 (`~/.local/share/de.haumacher.scanme/`), readable by the owner only (mode 600). Once that file
 exists it stays in use.
@@ -185,9 +170,6 @@ exists it stays in use.
 
 - `lib/scan/scanner.dart` – what a scanner is, whatever way it is reached.
 - `lib/scan/scan_options.dart` – how a page is to be scanned, whatever the scanner.
-- `lib/scan/scan_mode.dart` – the colors an application asks for: color, gray or black and white.
-- `lib/scan/scanner_features.dart` – how a scanner is named towards an application, and whether it
-  has a feeder and scans both sides.
 - `lib/scan/sane_scanner.dart` – scanning through SANE.
 - `lib/scan/camera_scanner.dart`, `lib/ui/camera_page.dart` – taking a picture with the camera of a
   phone.
@@ -216,21 +198,8 @@ exists it stays in use.
 - `android/app/src/main/kotlin/…/MainActivity.kt` – choosing a folder and writing into it on Android.
 - `lib/profile/` – the profiles and where they are kept.
 - `lib/ui/` – the user interface.
-- `lib/inbox/inbox_client.dart` – the scan inbox protocol, plain Dart: devices, submissions, jobs.
-- `lib/inbox/job_poller.dart` – fetching the jobs of an application as long as ScanMe is open.
-- `lib/inbox/oauth.dart` – signing in: discovery, client registration, PKCE, the loopback
-  redirect, renewing tokens.
-- `lib/inbox/endpoint.dart` – from the address a person types to the endpoint of the scan inbox.
-- `lib/inbox/connect_link.dart` – reading a connect link.
-- `lib/inbox/connection.dart`, `lib/inbox/connection_store.dart` – the connections and how they
-  are remembered.
-- `lib/storage/app_stores.dart` – the settings and the keyring of the system.
+- `lib/storage/stores.dart`, `lib/storage/app_stores.dart` – the settings and the keyring of the system.
 - `lib/storage/file_secret_store.dart` – the file that stands in for a missing keyring.
-- `lib/ui/inbox_controller.dart` – keeps the active connection alive: registers the device, hands
-  scans in, does the scans the application asks for.
-- `lib/ui/connect_page.dart` – the connected applications, and connecting a further one.
-- `lib/ui/send_dialog.dart` – sending the pages: where to, how far, what became of them.
-- `lib/ui/inbox_widgets.dart` – what the home page shows of all that.
 - `assets/icon/` – the logo. The launcher icons are generated from it with
   `dart run flutter_launcher_icons`.
 
@@ -245,5 +214,4 @@ libsecret (package `libsecret-1-dev`), running needs `libsecret-1-0`.
     dart run tool/sane_scan.dart page.jpg   # one page from the first SANE scanner
     dart run tool/wsd_scan.dart page.jpg    # one page from the first WSD scanner
     dart run tool/wsd_scan.dart page.jpg 192.168.1.50   # one page from the scanner at an address
-    dart run tool/inbox_send.dart https://host/app <token> page.jpg   # hand pictures in at a scan inbox
     dart run tool/send_to.dart sftp '{"host":"nas","user":"me","password":"…"}'   # try a destination

@@ -35,15 +35,18 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- The connect link of a document application, scanme://connect?url=...&token=...,
-                 also scanned as QR code with the camera app. The package app_links hands it to
-                 the application; Flutter must not take it for a route. -->
+            <!-- The connect link of a WebDAV folder, davs://name:password@server/folder/,
+                 scanned as QR code with the camera app. The package
+                 app_links hands it to the application; Flutter must not take it for a route. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="scanme" android:host="connect"/>
+                <data android:scheme="davs"/>
+                <data android:scheme="dav"/>
+                <data android:scheme="webdavs"/>
+                <data android:scheme="webdav"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

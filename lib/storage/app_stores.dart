@@ -7,8 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../destination/destination_store.dart';
 import '../destination/share_destination.dart';
-import '../inbox/connection_store.dart';
 import 'file_secret_store.dart';
+import 'stores.dart';
 
 /// The settings of the program as the system keeps them for it.
 class PreferenceSettings implements Settings {
@@ -69,7 +69,7 @@ Future<SecretStore> _openSecretStore() async {
     return FileSecretStore(file);
   }
   try {
-    const probe = 'inbox.probe';
+    const probe = 'keyring.probe';
     await keyring.write(probe, 'ok').timeout(const Duration(seconds: 30));
     final read = await keyring.read(probe).timeout(const Duration(seconds: 30));
     if (read == 'ok') {
@@ -88,10 +88,4 @@ Future<DestinationStore> openDestinationStore() async {
   final store = DestinationStore(PreferenceSettings(preferences), await openSecretStore());
   await store.load(addShare: const ShareKind().supported && (Platform.isAndroid || Platform.isIOS));
   return store;
-}
-
-/// The store of the connections of this installation.
-Future<ConnectionStore> openConnectionStore() async {
-  final preferences = await SharedPreferences.getInstance();
-  return ConnectionStore(PreferenceSettings(preferences), await openSecretStore());
 }

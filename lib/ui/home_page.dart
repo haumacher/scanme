@@ -10,22 +10,17 @@ import '../output/jpeg_info.dart';
 import '../profile/profile_store.dart';
 import '../profile/scan_profile.dart';
 import '../scan/camera_scanner.dart';
-import '../scan/page_processing.dart';
 import '../scan/scanned_page.dart';
-import '../scan/scanner.dart';
-import '../scan/scanner_features.dart';
 import '../storage/app_stores.dart';
 import 'camera_page.dart';
 import 'crop_page.dart';
 import 'deliver_dialog.dart';
 import 'destination_icon.dart';
 import 'destinations_page.dart';
-import 'inbox_controller.dart';
-import 'inbox_widgets.dart';
 import 'profiles_page.dart';
 import 'scanner_icon.dart';
 
-/// Scans with the profile in use, shows the pages and hands them in to a document application.
+/// Scans with the profile in use, shows the pages and sends them to a destination.
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.store});
 
@@ -41,8 +36,7 @@ class _HomePageState extends State<HomePage> {
   StreamSubscription<ScannedPage>? _scan;
   String? _error;
 
-  /// The talk with the document applications ScanMe is connected to.
-  final _inbox = InboxController();
+  /// The links other programs open ScanMe with, such as a QR code read by the camera app.
   StreamSubscription<String>? _links;
 
   /// The destinations scans can be sent to, `null` until they are read.
@@ -74,13 +68,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    // The document application learns the scanners of the profiles and may ask for scans.
     CameraScanner.takePicture = _takePicture;
-    _inbox.isBusy = () => _scanning;
-    _inbox.scanWith = _scanForApplication;
-    widget.store.addListener(_tellScanners);
-    _tellScanners();
-    _inbox.init();
     openDestinationStore().then(
       (store) {
         if (mounted) {
@@ -93,59 +81,24 @@ class _HomePageState extends State<HomePage> {
         debugPrint('The destinations cannot be read: $error');
       },
     );
-    _links = listenForConnectLinks((link) {
-      if (mounted) {
-        openConnections(context, _inbox, link: link);
-      }
-    });
+    _links = listenForLinks(_openLink);
   }
 
   @override
   void dispose() {
     CameraScanner.takePicture = null;
-    widget.store.removeListener(_tellScanners);
     _scan?.cancel();
     _links?.cancel();
-    _inbox.dispose();
     _destinations?.dispose();
     super.dispose();
   }
 
-  void _tellScanners() => _inbox.setScanners([for (final profile in widget.store.profiles) profile.scanner]);
-
-  /// The profile to scan with for an application that names a scanner: the one in use if it is
-  /// of that scanner, else the first that is.
-  ScanProfile? _profileOf(Scanner scanner) {
-    final id = scannerIdOf(scanner);
-    final selected = widget.store.selected;
-    if (selected != null && scannerIdOf(selected.scanner) == id) {
-      return selected;
+  /// Sets a destination up from a link another program opened ScanMe with.
+  Future<void> _openLink(String link) async {
+    final store = _destinations ?? await openDestinationStore();
+    if (mounted) {
+      await setUpDestinationFromLink(context, store, link);
     }
-    return widget.store.profiles.where((profile) => scannerIdOf(profile.scanner) == id).firstOrNull;
-  }
-
-  /// Scans as an application asks for. The application says where the paper is taken from, how
-  /// fine and in which colors; the paper size and what is done to a page after the scan come
-  /// from the profile of the scanner.
-  Stream<Uint8List> _scanForApplication(Scanner scanner, ScanOptions options) {
-    final profile = _profileOf(scanner);
-    if (profile == null) {
-      return scanner.scan(options);
-    }
-    final pages = scanner.scan(
-      ScanOptions(
-        source: options.source,
-        resolution: options.resolution,
-        color: options.color,
-        duplex: options.duplex,
-        paper: profile.options.paper,
-      ),
-    );
-    final processing = profile.processing;
-    if (scanner is CameraScanner) {
-      return pages.asyncMap((page) async => (await preparePage(page, processing, photo: true)).jpeg);
-    }
-    return processing.isNothing ? pages : pages.asyncMap((page) => processPage(page, processing));
   }
 
   /// Opens the camera for one picture, `null` if the user leaves it without one.
@@ -175,16 +128,6 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  /// Hands the pages shown in to the application connected, turned as the user turned them.
-  /// Answers what became of them, `null` if they were not handed in.
-  Future<String?> _send() async {
-    final pages = [for (final page in _pages) await page.rendered()];
-    if (!mounted) {
-      return null;
-    }
-    return sendPages(context, _inbox, pages);
-  }
-
   /// Sends the pages shown to a destination. Answers where they are now, `null` if they were
   /// not sent.
   Future<String?> _sendTo(Destination destination) async {
@@ -211,9 +154,7 @@ class _HomePageState extends State<HomePage> {
     }
     final String? sent;
     final destination = _destinations?.byId(profile.destination);
-    if (profile.destination == ScanProfile.toApplication && _inbox.active != null) {
-      sent = await _send();
-    } else if (destination != null && (destinationKind(destination.kind)?.supported ?? false)) {
+    if (destination != null && (destinationKind(destination.kind)?.supported ?? false)) {
       sent = await _sendTo(destination);
     } else {
       sent = await _askWhereTo();
@@ -229,7 +170,6 @@ class _HomePageState extends State<HomePage> {
   /// Asks where the pages shown are to go, and sends them there. Answers where they are now,
   /// `null` if they were not sent.
   Future<String?> _askWhereTo() async {
-    final application = _inbox.active?.application;
     final destinations = _usableDestinations;
     final chosen = await showModalBottomSheet<Object>(
       context: context,
@@ -243,12 +183,6 @@ class _HomePageState extends State<HomePage> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text('Where to?', style: Theme.of(context).textTheme.titleMedium),
             ),
-            if (application != null)
-              ListTile(
-                leading: const Icon(Icons.cloud_done_outlined),
-                title: Text(application.isEmpty ? 'The application connected' : application),
-                onTap: () => Navigator.pop(context, ScanProfile.toApplication),
-              ),
             for (final destination in destinations)
               ListTile(
                 leading: Icon(destinationIcon(destination.kind)),
@@ -260,18 +194,12 @@ class _HomePageState extends State<HomePage> {
                 ),
                 onTap: () => Navigator.pop(context, destination),
               ),
-            if (application == null && destinations.isEmpty)
+            if (destinations.isEmpty)
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Text('There is no place to send a document to yet.'),
               ),
             const Divider(height: 8),
-            if (application == null)
-              ListTile(
-                leading: const Icon(Icons.cloud_off_outlined),
-                title: const Text('Connect an application…'),
-                onTap: () => Navigator.pop(context, _connect),
-              ),
             ListTile(
               leading: const Icon(Icons.outbox_outlined),
               title: const Text('Set up destinations…'),
@@ -288,26 +216,17 @@ class _HomePageState extends State<HomePage> {
     if (chosen is Destination) {
       return _sendTo(chosen);
     }
-    if (chosen == ScanProfile.toApplication) {
-      return _send();
-    }
-    if (chosen == _connect) {
-      await openConnections(context, _inbox);
-    } else if (chosen == _setUp) {
+    if (chosen == _setUp) {
       _openDestinations();
     }
     return null;
   }
 
-  static const _connect = #connect;
   static const _setUp = #setUp;
 
   /// What Done does with the document of a profile.
   String _doneTooltip(ScanProfile profile) {
     final destination = _destinations?.byId(profile.destination);
-    if (profile.destination == ScanProfile.toApplication && _inbox.active != null) {
-      return 'Send the document to ${_inbox.active!.application}';
-    }
     return destination == null
         ? 'Close the document and choose where it goes'
         : 'Send the document to ${destination.name}';
@@ -323,10 +242,6 @@ class _HomePageState extends State<HomePage> {
   void _start() {
     final profile = widget.store.selected;
     if (profile == null || _scanning) {
-      return;
-    }
-    if (_inbox.job != null) {
-      setState(() => _error = 'A scan for a document application is running. Wait until it is done.');
       return;
     }
 
@@ -412,7 +327,6 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             actions: [
-              InboxButton(inbox: _inbox),
               IconButton(onPressed: _openProfiles, icon: const Icon(Icons.tune), tooltip: 'Set up scanners'),
               const SizedBox(width: 4),
             ],
@@ -439,10 +353,6 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                   if (_error != null) _ErrorCard(_error!, onClose: () => setState(() => _error = null)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: JobBanner(inbox: _inbox),
-                  ),
                   if (_handedIn != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),

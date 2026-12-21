@@ -48,14 +48,9 @@ class ScanProfile {
   /// scanner the paper always lies the same wrong way on.
   final int quarterTurns;
 
-  /// What stands in [destination] for the document application ScanMe is connected to.
-  static const toApplication = 'application';
-
-  /// Where the scans of this profile are sent: the identifier of a destination,
-  /// [toApplication], or `null` to ask every time.
-  ///
-  /// A scan of a profile that names a place goes there as soon as it is done. With `null` the
-  /// user looks at the pages, turns them if need be, and sends them with Send.
+  /// Where the documents of this profile are sent when the user presses Done: the identifier
+  /// of a destination, or `null` to ask at that moment. A destination that is not there, as one
+  /// that was removed, counts as none.
   final String? destination;
 
   /// Whether the settings mean something for the scanner. A camera frames the paper itself.

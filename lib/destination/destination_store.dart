@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../inbox/connection_store.dart';
+import '../storage/stores.dart';
 import 'destination.dart';
 
 /// Remembers the destinations the user has set up.

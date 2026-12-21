@@ -226,9 +226,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
             builder: (context, _) {
               final destinations = widget.destinations?.destinations ?? const <Destination>[];
               final known =
-                  _destination == null ||
-                  _destination == ScanProfile.toApplication ||
-                  destinations.any((destination) => destination.id == _destination);
+                  _destination == null || destinations.any((destination) => destination.id == _destination);
               return DropdownButtonFormField<String?>(
                 // A destination that was removed counts as none.
                 initialValue: known ? _destination : null,
@@ -242,10 +240,6 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                 ),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('Ask every time')),
-                  const DropdownMenuItem(
-                    value: ScanProfile.toApplication,
-                    child: Text('The application connected', overflow: TextOverflow.ellipsis),
-                  ),
                   for (final destination in destinations)
                     DropdownMenuItem(
                       value: destination.id,

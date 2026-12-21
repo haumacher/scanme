@@ -75,7 +75,10 @@
 			<string>de.haumacher.scanme.connect</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>scanme</string>
+				<string>davs</string>
+				<string>dav</string>
+				<string>webdavs</string>
+				<string>webdav</string>
 			</array>
 		</dict>
 	</array>

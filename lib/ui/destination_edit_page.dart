@@ -15,9 +15,12 @@ import 'qr_scan_page.dart';
 /// Lets the user name a destination and enter what its kind asks for. Results in the
 /// [Destination] to keep.
 class DestinationEditPage extends StatefulWidget {
-  const DestinationEditPage({super.key, required this.destination, this.isNew = false});
+  const DestinationEditPage({super.key, required this.destination, this.isNew = false, this.link});
 
   final Destination destination;
+
+  /// A connect link of the kind of the destination to fill the settings in from at once.
+  final String? link;
 
   /// Whether the destination is being set up for the first time.
   final bool isNew;
@@ -70,6 +73,15 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
   final _lengths = <String, int>{};
   String? _checked;
   String? _problem;
+
+  @override
+  void initState() {
+    super.initState();
+    final link = widget.link;
+    if (link != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _useLink(link));
+    }
+  }
 
   @override
   void dispose() {
@@ -170,6 +182,10 @@ class _DestinationEditPageState extends State<DestinationEditPage> {
       setState(() {
         for (final entry in found.entries) {
           _texts[entry.key]?.text = entry.value;
+        }
+        final name = found[DestinationKind.nameOfLink];
+        if (name != null && _name.text.isEmpty) {
+          _name.text = name;
         }
         _checked = 'The settings are filled in from the code. Change the folder if you like, then save.';
       });

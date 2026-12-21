@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import '../inbox/connection_store.dart';
+import 'stores.dart';
 
 /// Keeps secrets in a file only the owner may read (mode 600).
 ///

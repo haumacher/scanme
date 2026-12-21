@@ -14,7 +14,7 @@ import 'package:scanme/destination/paperless_destination.dart';
 import 'package:scanme/destination/s3_destination.dart';
 import 'package:scanme/destination/sftp_destination.dart';
 import 'package:scanme/destination/webdav_destination.dart';
-import 'package:scanme/inbox/connection_store.dart';
+import 'package:scanme/storage/stores.dart';
 import 'package:scanme/output/scan_files.dart';
 
 class MemoryStore implements Settings, SecretStore {
@@ -204,6 +204,41 @@ void main() {
         'https://cloud.example.com/remote.php/dav/files/jo/Scans',
       );
       expect(() => answering(401).settingsOfLink(link), throwsA(isA<DeliveryException>()));
+    });
+  });
+
+  group('WebDAV folder link', () {
+    test('holds the address, the name, the password and what to call the folder', () {
+      final link = DavLink.parse(
+        ' davs://me%40example.com:tl_p%3Ass%2Fword@docs.example.com/app/dav/Inbox/#My%20documents ',
+      )!;
+      expect('${link.address}', 'https://docs.example.com/app/dav/Inbox/');
+      expect(link.user, 'me@example.com');
+      expect(link.password, 'tl_p:ss/word');
+      expect(link.name, 'My documents');
+
+      final plain = DavLink.parse('dav://nas.local:8080')!;
+      expect('${plain.address}', 'http://nas.local:8080/');
+      expect((plain.user, plain.password, plain.name), ('', '', ''));
+      expect('${DavLink.parse('webdavs://a:b@h/x')!.address}', 'https://h/x');
+    });
+
+    test('is nothing else', () {
+      expect(DavLink.parse('https://docs.example.com/dav/'), isNull);
+      expect(DavLink.parse('davs:///dav/'), isNull);
+      expect(DavLink.parse('nc://login/user:me&password:p&server:https://x'), isNull);
+    });
+
+    test('fills the settings of a destination in without asking the server', () async {
+      const kind = WebDavKind();
+      expect(kind.isLink('davs://me:secret@docs.example.com/dav/Inbox/#Documents'), isTrue);
+      expect(kind.isLink('https://docs.example.com/dav/Inbox/'), isFalse);
+      expect(await kind.settingsOfLink('davs://me:secret@docs.example.com/dav/Inbox/#Documents'), {
+        'url': 'https://docs.example.com/dav/Inbox/',
+        'user': 'me',
+        'password': 'secret',
+        DestinationKind.nameOfLink: 'Documents',
+      });
     });
   });
 

@@ -48,13 +48,14 @@ class WebDavKind extends DestinationKind {
   @override
   String get linkHelp =>
       'Nextcloud: open Settings, Security in the browser, create an app password for ScanMe and choose '
-      '"Show QR code for mobile apps".';
+      '"Show QR code for mobile apps". Other applications show a code for their WebDAV folder where '
+      'they let you connect a device.';
 
   /// The folder of a Nextcloud account the scans go to as long as the user names no other.
   static const nextcloudFolder = 'Scans';
 
   @override
-  bool isLink(String text) => NextcloudLogin.parse(text) != null;
+  bool isLink(String text) => NextcloudLogin.parse(text) != null || DavLink.parse(text) != null;
 
   /// Turns the login link of Nextcloud into the address of a folder of that account.
   ///
@@ -63,9 +64,18 @@ class WebDavKind extends DestinationKind {
   /// same time whether it accepts the password.
   @override
   Future<Map<String, String>> settingsOfLink(String link) {
+    final folder = DavLink.parse(link);
+    if (folder != null) {
+      return Future.value({
+        'url': '${folder.address}',
+        if (folder.user.isNotEmpty) 'user': folder.user,
+        if (folder.password.isNotEmpty) 'password': folder.password,
+        if (folder.name.isNotEmpty) DestinationKind.nameOfLink: folder.name,
+      });
+    }
     final login = NextcloudLogin.parse(link);
     if (login == null) {
-      throw const DeliveryException('That is no login link of Nextcloud.');
+      throw const DeliveryException('That is no link to a WebDAV folder and no login link of Nextcloud.');
     }
     final server = asFolder(login.server);
     return withClient(_newClient, (client) async {
@@ -237,5 +247,65 @@ class NextcloudLogin {
       return null;
     }
     return NextcloudLogin(user: user, password: password, server: server);
+  }
+}
+
+/// The address of a WebDAV folder with the name and the password to sign in with, in one line:
+/// `davs://<name>:<password>@<server>/<folder>/#<what to call it>`.
+///
+/// `dav` and `davs` are what the file managers of Linux desktops call WebDAV over HTTP and over
+/// HTTPS; `webdav` and `webdavs` mean the same. An application shows such a line as QR code to
+/// connect a device to a folder of its own, with a password made for that device. The name and
+/// the password are written as in any address, with `%` before what has a meaning in one.
+class DavLink {
+  const DavLink({required this.address, this.user = '', this.password = '', this.name = ''});
+
+  /// The address of the folder, with `http` or `https`.
+  final Uri address;
+
+  /// The name to sign in with, empty if the link has none.
+  final String user;
+
+  /// The password, empty if the link has none.
+  final String password;
+
+  /// What the application calls the folder, empty if the link does not say.
+  final String name;
+
+  static const _schemes = {'dav': 'http', 'webdav': 'http', 'davs': 'https', 'webdavs': 'https'};
+
+  /// Reads a link, `null` if [text] is none.
+  static DavLink? parse(String text) {
+    final Uri link;
+    try {
+      link = Uri.parse(text.trim());
+    } on FormatException {
+      return null;
+    }
+    final scheme = _schemes[link.scheme];
+    if (scheme == null || link.host.isEmpty) {
+      return null;
+    }
+    final String user, password, name;
+    try {
+      final at = link.userInfo.indexOf(':');
+      user = Uri.decodeComponent(at < 0 ? link.userInfo : link.userInfo.substring(0, at));
+      password = at < 0 ? '' : Uri.decodeComponent(link.userInfo.substring(at + 1));
+      name = Uri.decodeComponent(link.fragment);
+    } on ArgumentError {
+      return null;
+    }
+    return DavLink(
+      address: Uri(
+        scheme: scheme,
+        host: link.host,
+        port: link.hasPort ? link.port : null,
+        path: link.path.isEmpty ? '/' : link.path,
+        query: link.hasQuery ? link.query : null,
+      ),
+      user: user,
+      password: password,
+      name: name,
+    );
   }
 }

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 
 import '../destination/destination.dart';
@@ -5,43 +8,60 @@ import '../destination/destination_kinds.dart';
 import '../destination/destination_store.dart';
 import 'destination_edit_page.dart';
 import 'destination_icon.dart';
+import 'qr_scan_page.dart';
 
 /// Opens the page that shows the destinations.
 Future<void> openDestinations(BuildContext context, DestinationStore store) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DestinationsPage(store: store)));
 
-/// Lets the user choose a kind of destination and set a destination of that kind up.
+/// The kind of destination that [text] is a connect link of, `null` if it is none.
+DestinationKind? kindOfLink(String text) {
+  for (final kind in destinationKinds) {
+    if (kind.supported && kind.isLink(text)) {
+      return kind;
+    }
+  }
+  return null;
+}
+
+/// Tells about the connect links other programs open ScanMe with: a QR code read with the camera
+/// app, or a link in a page. `null` where the system hands no links over.
+StreamSubscription<String>? listenForLinks(void Function(String link) onLink) {
+  try {
+    return AppLinks().stringLinkStream.listen((link) {
+      if (kindOfLink(link) != null) {
+        onLink(link);
+      }
+    }, onError: (Object error) => debugPrint('Listening for links failed: $error'));
+  } on Exception catch (error) {
+    // Without links the code can still be scanned in ScanMe, or the settings typed in.
+    debugPrint('Listening for links failed: $error');
+    return null;
+  }
+}
+
+/// Sets a destination up from a connect link: the settings are filled in, the user looks at
+/// them and saves.
 ///
 /// Answers the destination kept, `null` if none was.
-Future<Destination?> setUpDestination(BuildContext context, DestinationStore store) async {
-  final navigator = Navigator.of(context);
-  final kind = await showModalBottomSheet<DestinationKind>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (context) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text('Where to?', style: Theme.of(context).textTheme.titleMedium),
-          ),
-          for (final kind in destinationKinds)
-            if (kind.supported)
-              ListTile(
-                leading: Icon(destinationIcon(kind.id)),
-                title: Text(kind.label),
-                subtitle: Text(kind.description),
-                onTap: () => Navigator.pop(context, kind),
-              ),
-        ],
-      ),
-    ),
-  );
+Future<Destination?> setUpDestinationFromLink(
+  BuildContext context,
+  DestinationStore store,
+  String link,
+) async {
+  final kind = kindOfLink(link);
   if (kind == null) {
     return null;
   }
+  return _setUp(Navigator.of(context), store, kind, link: link);
+}
+
+Future<Destination?> _setUp(
+  NavigatorState navigator,
+  DestinationStore store,
+  DestinationKind kind, {
+  String? link,
+}) async {
   final destination = await navigator.push<Destination>(
     MaterialPageRoute(
       builder: (_) => DestinationEditPage(
@@ -55,6 +75,7 @@ Future<Destination?> setUpDestination(BuildContext context, DestinationStore sto
           },
         ),
         isNew: true,
+        link: link,
       ),
     ),
   );
@@ -62,6 +83,62 @@ Future<Destination?> setUpDestination(BuildContext context, DestinationStore sto
     await store.save(destination);
   }
   return destination;
+}
+
+/// Lets the user choose a kind of destination and set a destination of that kind up, or scan
+/// the QR code an application shows for connecting.
+///
+/// Answers the destination kept, `null` if none was.
+Future<Destination?> setUpDestination(BuildContext context, DestinationStore store) async {
+  final navigator = Navigator.of(context);
+  const scan = #scan;
+  final chosen = await showModalBottomSheet<Object>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Where to?', style: Theme.of(context).textTheme.titleMedium),
+          ),
+          if (canScanQrCodes) ...[
+            ListTile(
+              leading: const Icon(Icons.qr_code_scanner),
+              title: const Text('Scan a QR code'),
+              subtitle: const Text('That Nextcloud or another application shows to connect a device'),
+              onTap: () => Navigator.pop(context, scan),
+            ),
+            const Divider(height: 8),
+          ],
+          for (final kind in destinationKinds)
+            if (kind.supported)
+              ListTile(
+                leading: Icon(destinationIcon(kind.id)),
+                title: Text(kind.label),
+                subtitle: Text(kind.description),
+                onTap: () => Navigator.pop(context, kind),
+              ),
+        ],
+      ),
+    ),
+  );
+  if (chosen == scan) {
+    final link = await navigator.push<String>(
+      MaterialPageRoute(
+        builder: (_) => QrScanPage(
+          title: 'Scan QR code',
+          help: 'Show the code the application offers for connecting a device, or for mobile apps.',
+          accepts: (text) => kindOfLink(text) != null,
+        ),
+      ),
+    );
+    final kind = link == null ? null : kindOfLink(link);
+    return kind == null ? null : _setUp(navigator, store, kind, link: link);
+  }
+  return chosen is DestinationKind ? _setUp(navigator, store, chosen) : null;
 }
 
 /// The destinations the user has set up: add, change and remove.

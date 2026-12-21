@@ -198,7 +198,11 @@ abstract class DestinationKind {
   /// Whether [text] is a connect link of this kind.
   bool isLink(String text) => false;
 
-  /// The settings and secrets a connect link holds, by the keys of the [fields].
+  /// The key [settingsOfLink] gives the name under that a link has for its destination.
+  static const nameOfLink = '#name';
+
+  /// The settings and secrets a connect link holds, by the keys of the [fields], and under
+  /// [nameOfLink] what to call the destination if the link says so.
   ///
   /// Throws a [DeliveryException] if the link cannot be used.
   Future<Map<String, String>> settingsOfLink(String link) =>

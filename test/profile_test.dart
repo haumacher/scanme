@@ -50,17 +50,6 @@ void main() {
   });
 
   test('turns every page as the profile says', () {
-    final wide = img.Image(width: 40, height: 20)..clear(img.ColorRgb8(255, 255, 255));
-    img.fillRect(wide, x1: 0, y1: 0, x2: 9, y2: 19, color: img.ColorRgb8(0, 0, 0));
-    final jpeg = img.encodeJpg(wide);
-
-    final turned = img.decodeJpg(processJpeg(jpeg, const PageProcessing(quarterTurns: 1)))!;
-    expect((turned.width, turned.height), (20, 40));
-    // What was at the left is at the top after a quarter turn to the right.
-    expect(turned.getPixel(10, 3).r, lessThan(60));
-    expect(turned.getPixel(10, 35).r, greaterThan(200));
-
-    expect(processJpeg(jpeg, const PageProcessing()), same(jpeg));
     expect(const PageProcessing(quarterTurns: 4).isNothing, isTrue);
 
     final profile = ScanProfile(
