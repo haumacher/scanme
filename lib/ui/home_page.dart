@@ -556,7 +556,7 @@ class _Welcome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Center(
+    return _CenteredInWindow(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -598,7 +598,7 @@ class _Empty extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = theme.colorScheme.onSurfaceVariant;
-    return Center(
+    return _CenteredInWindow(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -619,6 +619,44 @@ class _Empty extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Places its child in the middle of the window, not in the middle of its own area, so that the
+/// child does not sit the lower the more stands above the area.
+///
+/// The area is taken to reach down to the lower rim of the window, as the body of a page does:
+/// what the window is higher than the area is what stands above it. Where the child cannot stand
+/// in the middle of the window without reaching out of the area at the top, it is centered in the
+/// area.
+class _CenteredInWindow extends StatelessWidget {
+  const _CenteredInWindow({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CustomSingleChildLayout(
+    delegate: _CenteredInWindowLayout(MediaQuery.sizeOf(context).height),
+    child: child,
+  );
+}
+
+class _CenteredInWindowLayout extends SingleChildLayoutDelegate {
+  _CenteredInWindowLayout(this.windowHeight);
+
+  final double windowHeight;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final above = windowHeight - size.height;
+    final top = (windowHeight - childSize.height) / 2 - above;
+    return Offset((size.width - childSize.width) / 2, top >= 0 ? top : (size.height - childSize.height) / 2);
+  }
+
+  @override
+  bool shouldRelayout(_CenteredInWindowLayout oldDelegate) => windowHeight != oldDelegate.windowHeight;
 }
 
 class _PageList extends StatelessWidget {
