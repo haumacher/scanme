@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:scanme/output/jpeg_info.dart';
 import 'package:scanme/profile/profile_store.dart';
 import 'package:scanme/profile/scan_profile.dart';
 import 'package:scanme/scan/scanner.dart';
@@ -15,7 +18,14 @@ class FakeScanner implements Scanner {
   FakeScanner({this.name = 'Test scanner', Stream<Uint8List> Function()? onScan})
     : _onScan = onScan ?? Stream<Uint8List>.empty;
 
-  final Stream<Uint8List> Function() _onScan;
+  /// A scanner whose runs deliver a page when the test asks for it, with [deliver], and go on
+  /// until [finish] or [fail].
+  FakeScanner.onRequest({this.name = 'Test scanner'}) : _onScan = null;
+
+  final Stream<Uint8List> Function()? _onScan;
+
+  /// The run that goes on, of a scanner that delivers on request.
+  StreamController<Uint8List>? _run;
 
   @override
   final String name;
@@ -27,7 +37,83 @@ class FakeScanner implements Scanner {
   Map<String, Object?> toJson() => {'kind': 'test', 'name': name};
 
   @override
-  Stream<Uint8List> scan(ScanOptions options) => _onScan();
+  Stream<Uint8List> scan(ScanOptions options) =>
+      _onScan?.call() ?? (_run = StreamController<Uint8List>()).stream;
+
+  /// Lets the run that goes on deliver a page.
+  void deliver(Uint8List picture) => _run!.add(picture);
+
+  /// Ends the run that goes on.
+  void finish() => _run!.close();
+
+  /// Lets the run that goes on fail.
+  void fail(Object error) => _run!.addError(error);
+}
+
+/// A picture of a page as a scanner delivers it: a JPEG of one color, 40 dots high. Tests tell
+/// pages apart by the [width] of their pictures, see [pictureWidths].
+Uint8List pictureOf(int width) =>
+    img.encodeJpg(img.Image(width: width, height: 40)..clear(img.ColorRgb8(240, 240, 200 + width % 50)));
+
+/// The widths in dots of the pictures of pages that are built [within] a part of the screen, in
+/// the order they stand there.
+List<int> pictureWidths(WidgetTester tester, Finder within) => [
+  for (final image in tester.widgetList<Image>(find.descendant(of: within, matching: find.byType(Image))))
+    JpegInfo.of(switch (image.image) {
+      ResizeImage(:final MemoryImage imageProvider) => imageProvider.bytes,
+      final MemoryImage memory => memory.bytes,
+      final other => throw StateError('No picture of a page: $other'),
+    })!.width,
+];
+
+/// The page that is marked in the sheet "Reorder", with its number: the one whose picture has a
+/// frame in the primary color.
+Finder markedPage(WidgetTester tester) {
+  final primary = Theme.of(tester.element(find.byType(GridView))).colorScheme.primary;
+  final frame = find.byWidgetPredicate((widget) {
+    final decoration = widget is DecoratedBox ? widget.decoration : null;
+    final border = decoration is BoxDecoration ? decoration.border : null;
+    return border is Border && border.top.color == primary && border.top.width >= 2;
+  });
+  return find.ancestor(of: frame, matching: find.byType(Column)).first;
+}
+
+/// The number that stands below the page marked in the sheet "Reorder".
+String? numberOfMarked(WidgetTester tester) =>
+    tester.widget<Text>(find.descendant(of: markedPage(tester), matching: find.byType(Text))).data;
+
+/// The small picture in the sheet "Reorder" of the page whose picture is [width] dots wide.
+Finder smallPage(WidgetTester tester, int width) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Image &&
+      widget.image is ResizeImage &&
+      JpegInfo.of(((widget.image as ResizeImage).imageProvider as MemoryImage).bytes)?.width == width,
+);
+
+/// Lets the run of [scanner] that goes on deliver a page for each of [widths] and end, and waits
+/// until the home page has taken the pages in and stands still.
+///
+/// A page is made ready outside of the time of the test, so that pumping alone does not wait
+/// for it.
+Future<void> scanPages(WidgetTester tester, FakeScanner scanner, List<int> widths) async {
+  for (final width in widths) {
+    scanner.deliver(pictureOf(width));
+  }
+  scanner.finish();
+  await waitForScan(tester);
+}
+
+/// Waits until the scan that runs on the home page is over and the page stands still.
+Future<void> waitForScan(WidgetTester tester) async {
+  await tester.pump();
+  for (var n = 0; find.text('Cancel').evaluate().isNotEmpty; n++) {
+    if (n > 2000) {
+      fail('The scan does not end.');
+    }
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+    await tester.pump();
+  }
+  await tester.pumpAndSettle();
 }
 
 /// Shows the home page in a window of [size] logical pixels, with a profile for each of

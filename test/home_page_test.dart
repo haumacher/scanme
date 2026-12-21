@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -179,4 +180,228 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('dav.example.com/inbox'), findsOneWidget);
   });
+
+  group('A page that comes in', () {
+    testWidgets(
+      'is shown at the top of what is visible, after Scan, after Page and with every page of a run',
+      (tester) async {
+        final scanner = FakeScanner.onRequest();
+        await pumpHomePage(tester, size: _portrait, scanners: [scanner]);
+
+        await tester.tap(find.text('Scan'));
+        await scanPages(tester, scanner, [21]);
+        expect(_topInList(tester, 1), moreOrLessEquals(0, epsilon: 1));
+
+        // Each page is higher than the window, so that the next one is far below.
+        await tester.tap(find.text('Page'));
+        await scanPages(tester, scanner, [22]);
+        expect(pictureWidths(tester, _list), contains(22));
+        expect(_topInList(tester, 2), moreOrLessEquals(0, epsilon: 1));
+
+        // A run of six: the list ends at the last one, which the list had not built before.
+        await tester.tap(find.text('Page'));
+        await scanPages(tester, scanner, [23, 24, 25, 26, 27, 28]);
+        expect(find.text('Page 3'), findsNothing);
+        expect(pictureWidths(tester, _list).last, 28);
+        expect(_topInList(tester, 8), moreOrLessEquals(0, epsilon: 1));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('Scan again', () {
+    /// A document of three pages in a window that shows them all, and its scanner.
+    Future<FakeScanner> threePages(WidgetTester tester) async {
+      final scanner = FakeScanner.onRequest();
+      await pumpHomePage(tester, size: const Size(400, 3000), scanners: [scanner]);
+      await tester.tap(find.text('Scan'));
+      await scanPages(tester, scanner, [21, 22, 23]);
+      expect(pictureWidths(tester, _list), [21, 22, 23]);
+      return scanner;
+    }
+
+    testWidgets('puts the new page in the place of the old one, which stays until then', (tester) async {
+      final scanner = await threePages(tester);
+
+      await _chooseOfPage(tester, 1, 'Scan again');
+      await tester.pump();
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(pictureWidths(tester, _list), [21, 22, 23]);
+
+      // While the scan runs, no page is scanned again, moved or removed.
+      await tester.tap(_ofPage(2, find.byTooltip('More')));
+      await tester.pump(const Duration(milliseconds: 500));
+      for (final entry in tester.widgetList<MenuItemButton>(find.byType(MenuItemButton))) {
+        expect(entry.onPressed, isNull);
+      }
+      expect(
+        tester
+            .widget<IconButton>(_ofPage(2, find.widgetWithIcon(IconButton, Icons.delete_outline)))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(_ofPage(2, find.byTooltip('More')));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await scanPages(tester, scanner, [24]);
+      expect(pictureWidths(tester, _list), [24, 22, 23]);
+      expect(find.text('Page 4'), findsNothing);
+    });
+
+    testWidgets('leaves the document as it was when the scan is cancelled or fails', (tester) async {
+      final scanner = await threePages(tester);
+
+      await _chooseOfPage(tester, 1, 'Scan again');
+      await tester.pump();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(pictureWidths(tester, _list), [21, 22, 23]);
+
+      await _chooseOfPage(tester, 1, 'Scan again');
+      scanner.fail('The scanner is off');
+      await waitForScan(tester);
+      expect(find.text('The scanner is off'), findsOneWidget);
+      expect(pictureWidths(tester, _list), [21, 22, 23]);
+    });
+
+    testWidgets('puts the pages of a run in the place of the page and right behind it', (tester) async {
+      final scanner = await threePages(tester);
+
+      await _chooseOfPage(tester, 2, 'Scan again');
+      await scanPages(tester, scanner, [24, 25]);
+      expect(pictureWidths(tester, _list), [21, 24, 25, 23]);
+      expect(find.text('Page 4'), findsOneWidget);
+    });
+  });
+
+  testWidgets('Reorder marks the page it was opened from, moves a page that is dragged, and shows the marked '
+      'page in the list afterwards', (tester) async {
+    final scanner = FakeScanner.onRequest();
+    await pumpHomePage(tester, size: _portrait, scanners: [scanner]);
+    await tester.tap(find.text('Scan'));
+    await scanPages(tester, scanner, [21, 22, 23, 24, 25]);
+    // The list shows the last page; back to the third.
+    await tester.scrollUntilVisible(
+      find.text('Page 3'),
+      -200,
+      scrollable: find.descendant(of: _list, matching: find.byType(Scrollable)),
+    );
+    await tester.ensureVisible(find.text('Page 3'));
+    await tester.pumpAndSettle();
+
+    await _chooseOfPage(tester, 3, 'Reorder…');
+    await tester.pumpAndSettle();
+    final grid = find.byType(GridView);
+    expect(pictureWidths(tester, grid), [21, 22, 23, 24, 25]);
+    expect(pictureWidths(tester, markedPage(tester)), [23]);
+    expect(numberOfMarked(tester), '3');
+
+    // A finger: the page comes along after a long press.
+    final finger = await tester.startGesture(tester.getCenter(smallPage(tester, 25)));
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    await finger.moveBy(const Offset(-20, -20));
+    await tester.pump();
+    await finger.moveTo(tester.getCenter(smallPage(tester, 21)));
+    await tester.pump();
+    await finger.up();
+    await tester.pumpAndSettle();
+
+    // The sheet is still open, the numbers count anew, and the mark went along with its page.
+    expect(pictureWidths(tester, grid), [25, 21, 22, 23, 24]);
+    expect(
+      tester
+          .widgetList<Text>(find.descendant(of: grid, matching: find.byType(Text)))
+          .map((text) => text.data),
+      ['1', '2', '3', '4', '5'],
+    );
+    expect(pictureWidths(tester, markedPage(tester)), [23]);
+    expect(numberOfMarked(tester), '4');
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await tester.pumpAndSettle();
+    expect(grid, findsNothing);
+    expect(_topInList(tester, 4), moreOrLessEquals(0, epsilon: 1));
+    expect(pictureWidths(tester, _ofPage(4, find.byType(Card))), [23]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a page dragged behind with the mouse, turned and scanned again while it is turned once more '
+      'keeps its place', (tester) async {
+    final scanner = FakeScanner.onRequest();
+    await pumpHomePage(tester, size: const Size(400, 3000), scanners: [scanner]);
+    await tester.tap(find.text('Scan'));
+    await scanPages(tester, scanner, [21, 22, 23]);
+
+    // A page that lies has another height: what follows it stands elsewhere.
+    await tester.tap(_ofPage(2, find.byTooltip('Turn left')));
+    await tester.pumpAndSettle();
+
+    await _chooseOfPage(tester, 2, 'Reorder…');
+    await tester.pumpAndSettle();
+    final grid = find.byType(GridView);
+    final mouse = await tester.startGesture(
+      tester.getCenter(smallPage(tester, 21)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.moveBy(const Offset(10, 10));
+    await tester.pump();
+    await mouse.moveTo(tester.getCenter(smallPage(tester, 23)));
+    await tester.pump();
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(pictureWidths(tester, grid), [22, 23, 21]);
+    expect(numberOfMarked(tester), '1');
+    // Onto itself: nothing moves.
+    final again = await tester.startGesture(
+      tester.getCenter(smallPage(tester, 23)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await again.moveBy(const Offset(5, 5));
+    await tester.pump();
+    await again.up();
+    await tester.pumpAndSettle();
+    expect(pictureWidths(tester, grid), [22, 23, 21]);
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await tester.pumpAndSettle();
+    expect(pictureWidths(tester, _list), [22, 23, 21]);
+
+    // The last page is scanned again; while the scanner works, the user turns it and the one before.
+    await _chooseOfPage(tester, 3, 'Scan again');
+    await tester.tap(_ofPage(3, find.byTooltip('Turn right')));
+    await tester.tap(_ofPage(2, find.byTooltip('Turn right')));
+    await tester.pump();
+    await scanPages(tester, scanner, [24, 25]);
+    expect(pictureWidths(tester, _list), [22, 23, 24, 25]);
+
+    await tester.tap(_ofPage(1, find.byTooltip('Remove this page')));
+    await tester.pumpAndSettle();
+    expect(pictureWidths(tester, _list), [23, 24, 25]);
+    expect(find.text('Page 4'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+/// The list of the pages of the document.
+final _list = find.byType(ListView);
+
+/// What of [matching] belongs to the page with a number in the list of pages.
+Finder _ofPage(int number, Finder matching) => find.descendant(
+  of: find.ancestor(of: find.text('Page $number'), matching: find.byType(Column)).first,
+  matching: matching,
+);
+
+/// How far below the place where the first page of the list starts at rest the page with a
+/// number starts.
+double _topInList(WidgetTester tester, int number) =>
+    tester.getTopLeft(_ofPage(number, find.byType(Row))).dy - tester.getTopLeft(_list).dy - 4;
+
+/// Chooses an entry of the menu "More" of the page with a number, and gives the menu the time
+/// to close.
+Future<void> _chooseOfPage(WidgetTester tester, int number, String entry) async {
+  await tester.tap(_ofPage(number, find.byTooltip('More')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(MenuItemButton, entry));
+  // Not until everything stands still: a scan that runs shows that it does.
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
 }

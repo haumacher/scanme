@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
+import '../output/jpeg_info.dart';
 import 'page_processing.dart';
 import 'quad.dart';
 
@@ -61,6 +62,19 @@ class ScannedPage {
 
   /// Whether the picture is a photo of the camera, and no scan.
   final bool photo;
+
+  /// The width of the page over its height as it is shown, with the turn. It is read from the
+  /// head of the picture, so that a list knows how high the page is before the picture is
+  /// unpacked. A picture that does not say how large it is counts as an upright sheet.
+  late final double aspect = _aspect();
+
+  double _aspect() {
+    final info = JpegInfo.of(jpeg);
+    if (info == null || info.width == 0 || info.height == 0) {
+      return 0.7;
+    }
+    return quarterTurns.isOdd ? info.height / info.width : info.width / info.height;
+  }
 
   /// This page turned by a further quarter turn, clockwise or against the clock.
   ScannedPage turned({required bool clockwise}) => ScannedPage(

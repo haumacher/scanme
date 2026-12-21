@@ -60,8 +60,21 @@ Every page has the same buttons above it, whatever it came from:
 - **Turn left** and **turn right**, in quarter turns. The turn is only noted and worked into the
   picture when the page is handed on, so that turning costs no quality.
 - **Remove** takes the page out of the document.
+- **More** (⋮) opens a menu with two entries:
+  - **Scan again** scans with the profile chosen and puts the result in the place of the page, for
+    a page that turned out badly. The old page stays until the new one is there, and stays for
+    good if the scan is cancelled or fails. The new page is as the profile delivers it: crop and
+    turn of the old one are not taken over. If the feeder delivers several pages, the first one
+    takes the place and the others follow right behind it.
+  - **Reorder…** opens a sheet with all pages as small pictures. A page is dragged to its place,
+    with a mouse at once, with a finger after a long press, so that a move of the finger scrolls
+    the pictures; a line shows where the page lands, and held at the upper or lower rim it makes
+    the pictures move on. Every drop changes the document at once, and the numbers count anew. The
+    page the sheet was opened from has a frame, also after it was moved, and is the one the list
+    of pages shows when the sheet is closed with "Done".
 
-Nothing of that touches the picture as delivered, so that each of it can be done again.
+Crop and the turns do not touch the picture as delivered, so that each of them can be done again.
+While a scan runs, no page is removed, scanned again or moved.
 
 Two more settings of a profile: **Fill dark rims** paints what is left of a dark ground along the
 edges in the color of the paper beside it, for a sheet whose corners were not hit exactly. How
@@ -85,11 +98,12 @@ app bar opens a menu with the scanners and the destinations.
 
 The flow is the same whatever takes the picture, a scanner or the camera: the pages come up on
 the screen, large, each with buttons that turn it or take it out; "Page" scans a further page of
-the same document; "Done" closes the document. The camera takes one picture at a time, so that
-pages are added in one place only. At that moment it goes to the place the scanner
-profile names, or, with "Ask every time", the question where to comes up, offering the
-destinations. Once the document has arrived the screen is free for the next
-one; if it has not, the pages stay and Done tries again.
+the same document; "Done" closes the document. A page that comes in is shown without scrolling:
+the list moves so that it starts at the top, and follows every page a feeder delivers. The camera
+takes one picture at a time, so that pages are added in one place only. When the document is
+closed, it goes to the place the scanner profile names, or, with "Ask every time", the question
+where to comes up, offering the destinations. Once the document has arrived the screen is free
+for the next one; if it has not, the pages stay and Done tries again.
 
 A destination says how a scan sent there is called: a pattern that may hold `{date}`
 (2026-12-20), `{time}` (140307), `{year}`, `{month}`, `{day}` and `{profile}`, the name of the
@@ -187,7 +201,9 @@ exists it stays in use.
 - `lib/scan/paper_finder.dart` – finding a sheet in a photo and in the live view of the camera.
 - `lib/scan/scanned_page.dart` – a page of a document: the picture as delivered, the corners, the
   turn.
+- `lib/scan/page_order.dart` – where a page that comes in goes, and moving a page to another place.
 - `lib/ui/crop_page.dart` – moving the corners of the paper.
+- `lib/ui/reorder_sheet.dart` – dragging the pages of a document into another order.
 - `lib/scan/trim.dart`, `lib/scan/edges.dart`, `lib/scan/page_processing.dart` – what is done to
   a page after the scan.
 - `lib/escl/escl_client.dart` – the eSCL protocol, plain Dart.

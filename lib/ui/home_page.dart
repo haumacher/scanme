@@ -10,6 +10,7 @@ import '../output/jpeg_info.dart';
 import '../profile/profile_store.dart';
 import '../profile/scan_profile.dart';
 import '../scan/camera_scanner.dart';
+import '../scan/page_order.dart';
 import '../scan/scanned_page.dart';
 import '../storage/app_stores.dart';
 import 'camera_page.dart';
@@ -18,6 +19,7 @@ import 'deliver_dialog.dart';
 import 'destination_icon.dart';
 import 'destinations_page.dart';
 import 'profiles_page.dart';
+import 'reorder_sheet.dart';
 import 'scanner_icon.dart';
 
 /// Scans with the profile in use, shows the pages and sends them to a destination.
@@ -32,6 +34,9 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final _pages = <ScannedPage>[];
+
+  /// The list of the pages, to bring a page into view.
+  final _list = GlobalKey<_PageListState>();
 
   StreamSubscription<ScannedPage>? _scan;
   String? _error;
@@ -106,6 +111,36 @@ class _HomePageState extends State<HomePage> {
   Future<Uint8List?> _takePicture() =>
       Navigator.of(context).push<Uint8List>(MaterialPageRoute(builder: (_) => const CameraPage()));
 
+  /// The index of a page in the document, -1 if it is not there. A page is known by the picture
+  /// as delivered, which stays the same when the page is turned, cut out anew or moved.
+  int _indexOf(ScannedPage page) => _pages.indexWhere((each) => identical(each.raw, page.raw));
+
+  /// Moves the list so that a page starts at the top of what is visible, once the list is laid
+  /// out with it.
+  void _show(ScannedPage page) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final at = _indexOf(page);
+      if (mounted && at >= 0) {
+        _list.currentState?.show(at);
+      }
+    });
+  }
+
+  /// Lets the user move pages to other places, beginning at the page at an index, and shows that
+  /// page afterwards where it stands then.
+  Future<void> _reorder(int index) async {
+    final page = _pages[index];
+    await showReorderSheet(
+      context,
+      pages: _pages,
+      marked: page,
+      onMove: (from, to) => setState(() => movePage(_pages, from, to)),
+    );
+    if (mounted) {
+      _show(page);
+    }
+  }
+
   /// Lets the user set the corners of the paper on a page anew.
   Future<void> _crop(int index) async {
     final page = _pages[index];
@@ -118,7 +153,7 @@ class _HomePageState extends State<HomePage> {
     try {
       final cut = await page.cut(choice.quad);
       // The page may have moved or gone meanwhile.
-      final at = _pages.indexWhere((each) => identical(each.raw, page.raw));
+      final at = _indexOf(cut);
       if (mounted && at >= 0) {
         setState(() => _pages[at] = cut.turnedLike(_pages[at]));
       }
@@ -240,7 +275,10 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  void _start() {
+  /// Scans with the profile in use. The pages join those on the screen at the end; with
+  /// [inPlaceOf], the first one takes the place of that page instead and each further one stands
+  /// right behind the one before. That page stays until the first one is there.
+  void _start([ScannedPage? inPlaceOf]) {
     final profile = widget.store.selected;
     if (profile == null || _scanning) {
       return;
@@ -285,8 +323,20 @@ class _HomePageState extends State<HomePage> {
       _error = null;
       // The pages join those on the screen: a document is closed with Done, not with a scan.
       _handedIn = null;
+      // The first page of the run, once it is there, and the number of pages that came in.
+      ScannedPage? first;
+      var count = 0;
       _scan = pages.listen(
-        (page) => setState(() => _pages.add(page)),
+        (page) {
+          setState(() {
+            // Where the page to replace stands, or the first one of the run that has replaced
+            // it: both may have been turned or cut out anew meanwhile.
+            final place = inPlaceOf == null ? -1 : _indexOf(first ?? inPlaceOf);
+            putScanned(_pages, page, place: place < 0 ? null : place, count: count++);
+            first ??= page;
+          });
+          _show(page);
+        },
         onError: (Object error, StackTrace stack) => done(error, stack),
         onDone: done,
         cancelOnError: true,
@@ -395,11 +445,14 @@ class _HomePageState extends State<HomePage> {
                         ? _Empty(status: _status)
                         : _PageList(
                             _pages,
+                            key: _list,
                             onTurn: (index, {required clockwise}) {
                               setState(() => _pages[index] = _pages[index].turned(clockwise: clockwise));
                             },
                             onRemove: _scanning ? null : (index) => setState(() => _pages.removeAt(index)),
                             onCrop: _cutting ? null : _crop,
+                            onScanAgain: _scanning ? null : (index) => _start(_pages[index]),
+                            onReorder: _scanning ? null : _reorder,
                           ),
                   ),
                 ],
@@ -652,8 +705,21 @@ class _CenteredInWindowLayout extends SingleChildLayoutDelegate {
   bool shouldRelayout(_CenteredInWindowLayout oldDelegate) => windowHeight != oldDelegate.windowHeight;
 }
 
-class _PageList extends StatelessWidget {
-  const _PageList(this.pages, {required this.onTurn, required this.onRemove, required this.onCrop});
+/// The pages of the document, one below the other, each with its number and its buttons.
+///
+/// How high a page is follows from its width and from what the head of its picture says, not
+/// from the picture as unpacked: the list knows where every page stands, also one it has not
+/// built yet, and nothing shifts when a picture shows up.
+class _PageList extends StatefulWidget {
+  const _PageList(
+    this.pages, {
+    super.key,
+    required this.onTurn,
+    required this.onRemove,
+    required this.onCrop,
+    required this.onScanAgain,
+    required this.onReorder,
+  });
 
   final List<ScannedPage> pages;
 
@@ -667,61 +733,154 @@ class _PageList extends StatelessWidget {
   /// not possible.
   final void Function(int index)? onCrop;
 
+  /// Scans the page at an index again, `null` while that is not possible.
+  final void Function(int index)? onScanAgain;
+
+  /// Lets the user move pages to other places, beginning at the page at an index, `null` while
+  /// that is not possible.
+  final void Function(int index)? onReorder;
+
+  @override
+  State<_PageList> createState() => _PageListState();
+}
+
+class _PageListState extends State<_PageList> {
+  /// The room around the pages. That below is for the button, so that it does not hide the end
+  /// of the last page.
+  static const _padding = EdgeInsets.fromLTRB(16, 4, 16, 88);
+
+  /// The height of the row with the number and the buttons of a page.
+  static const _buttons = 48.0;
+
+  /// The room below a page.
+  static const _gap = 8.0;
+
+  final _scroll = ScrollController();
+
+  /// The width of a page in the list, as it was laid out last.
+  double _width = 0;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// The height the page at [index] takes in a list with pages of [width], with its buttons
+  /// and the room below it.
+  double _extent(int index, double width) => _buttons + width / widget.pages[index].aspect + _gap;
+
+  /// Moves the list so that the page at [index] starts at the top of what is visible, or as far
+  /// as the list reaches. To be called when the list is laid out with that page.
+  void show(int index) {
+    if (!_scroll.hasClients) {
+      return;
+    }
+    var offset = 0.0;
+    for (var n = 0; n < index; n++) {
+      offset += _extent(n, _width);
+    }
+    final position = _scroll.position;
+    _scroll.animateTo(
+      offset.clamp(position.minScrollExtent, position.maxScrollExtent),
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListView.separated(
-      // Room for the button, so that it does not hide the end of the last page.
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-      itemCount: pages.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (_, index) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: Text(
-                    'Page ${index + 1}',
-                    style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+    final pages = widget.pages;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _width = constraints.maxWidth - _padding.horizontal;
+        return ListView.builder(
+          controller: _scroll,
+          padding: _padding,
+          itemCount: pages.length,
+          itemExtentBuilder: (index, dimensions) =>
+              index < pages.length ? _extent(index, dimensions.crossAxisExtent) : null,
+          itemBuilder: (_, index) => Padding(
+            padding: const EdgeInsets.only(bottom: _gap),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: _buttons,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: Text(
+                            'Page ${index + 1}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: widget.onCrop == null ? null : () => widget.onCrop!(index),
+                        icon: const Icon(Icons.crop),
+                        tooltip: 'Crop: set the corners of the paper',
+                      ),
+                      IconButton(
+                        onPressed: () => widget.onTurn(index, clockwise: false),
+                        icon: const Icon(Icons.rotate_left),
+                        tooltip: 'Turn left',
+                      ),
+                      IconButton(
+                        onPressed: () => widget.onTurn(index, clockwise: true),
+                        icon: const Icon(Icons.rotate_right),
+                        tooltip: 'Turn right',
+                      ),
+                      IconButton(
+                        onPressed: widget.onRemove == null ? null : () => widget.onRemove!(index),
+                        icon: const Icon(Icons.delete_outline),
+                        tooltip: 'Remove this page',
+                      ),
+                      MenuAnchor(
+                        menuChildren: [
+                          MenuItemButton(
+                            leadingIcon: const Icon(Icons.document_scanner_outlined),
+                            onPressed: widget.onScanAgain == null ? null : () => widget.onScanAgain!(index),
+                            child: const Text('Scan again'),
+                          ),
+                          MenuItemButton(
+                            leadingIcon: const Icon(Icons.swap_vert),
+                            onPressed: widget.onReorder == null ? null : () => widget.onReorder!(index),
+                            child: const Text('Reorder…'),
+                          ),
+                        ],
+                        builder: (context, controller, _) => IconButton(
+                          onPressed: () => controller.isOpen ? controller.close() : controller.open(),
+                          icon: const Icon(Icons.more_vert),
+                          tooltip: 'More',
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              IconButton(
-                onPressed: onCrop == null ? null : () => onCrop!(index),
-                icon: const Icon(Icons.crop),
-                tooltip: 'Crop: set the corners of the paper',
-              ),
-              IconButton(
-                onPressed: () => onTurn(index, clockwise: false),
-                icon: const Icon(Icons.rotate_left),
-                tooltip: 'Turn left',
-              ),
-              IconButton(
-                onPressed: () => onTurn(index, clockwise: true),
-                icon: const Icon(Icons.rotate_right),
-                tooltip: 'Turn right',
-              ),
-              IconButton(
-                onPressed: onRemove == null ? null : () => onRemove!(index),
-                icon: const Icon(Icons.delete_outline),
-                tooltip: 'Remove this page',
-              ),
-            ],
-          ),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            elevation: 2,
-            child: RotatedBox(
-              quarterTurns: pages[index].quarterTurns,
-              child: Image.memory(pages[index].jpeg, gaplessPlayback: true),
+                Expanded(
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    elevation: 2,
+                    child: RotatedBox(
+                      quarterTurns: pages[index].quarterTurns,
+                      child: Image.memory(pages[index].jpeg, fit: BoxFit.contain, gaplessPlayback: true),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
