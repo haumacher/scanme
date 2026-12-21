@@ -173,6 +173,51 @@ void main() {
       expectNear(findPaper(photo), corners);
     });
 
+    test('takes the edge of the table for no edge of the sheet', () {
+      // A receipt on a table whose far edge runs close above the receipt, with the dark room
+      // beyond: that edge is straight and strong, but what lies below it is table.
+      final corners = [(135, 150), (465, 125), (650, 1150), (180, 1165)];
+      for (final ground in [90, 120]) {
+        final photo = photoOf(corners, ground: ground);
+        final sheet = photoOf(corners, ground: ground);
+        img.fillPolygon(
+          photo,
+          vertices: [img.Point(0, 0), img.Point(520, 0), img.Point(0, 160)],
+          color: img.ColorRgb8(15, 15, 15),
+        );
+        // The receipt lies on top of all that.
+        for (final pixel in sheet) {
+          if (pixel.r > 200 || pixel.r < 35) photo.setPixel(pixel.x, pixel.y, pixel);
+        }
+        expectNear(findPaper(photo), corners);
+      }
+    });
+
+    test('ends a sheet that reaches out of the picture at the rim of the picture', () {
+      // The lower end of the receipt is not in the picture, and the table is no darker than
+      // a table is: three tones, of which the brightest only is paper.
+      final corners = [(300, 200), (640, 170), (700, 1400), (330, 1400)];
+      final found = findPaper(photoOf(corners, ground: 110));
+      expectNear(found, [(300, 200), (640, 170), (690, 1195), (325, 1195)]);
+    });
+
+    test('takes the things beside a sheet for no part of it', () {
+      // A receipt whose lower end is out of the picture and lies in the shade, below a keyboard:
+      // dark, with rows of keys that are straight edges across the picture.
+      final corners = [(440, 320), (760, 340), (700, 1400), (320, 1400)];
+      final photo = photoOf(corners, ground: 110);
+      for (final pixel in photo) {
+        if (pixel.y < 270) {
+          final key = pixel.y > 40 && pixel.y < 110 && pixel.x % 150 > 12;
+          pixel.setRgb(key ? 125 : 35, key ? 125 : 35, key ? 128 : 38);
+        } else if (pixel.y > 900) {
+          final shade = 1 - (pixel.y - 900) / 1000;
+          pixel.setRgb((pixel.r * shade).round(), (pixel.g * shade).round(), (pixel.b * shade).round());
+        }
+      }
+      expectNear(findPaper(photo), [(440, 320), (760, 340), (711, 1195), (342, 1195)]);
+    });
+
     test('finds a dark sheet on a bright ground', () {
       final photo = img.Image(width: 600, height: 800)..clear(img.ColorRgb8(230, 230, 230));
       final corners = [(120, 150), (480, 170), (470, 640), (110, 620)];

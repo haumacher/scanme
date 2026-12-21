@@ -44,7 +44,11 @@ with the slant of a photo taken out. The corners are found when the page comes i
 - In a photo, by the edges of the sheet: four straight lines that are brighter on the same side
   each and enclose a good part of the picture. A dark table under a white paper makes that easy,
   but a white sheet on a table nearly as bright is found as well as long as its edge or its shadow
-  shows. Where no four such lines are found, the largest bright patch with four corners is taken;
+  shows. A line counts as an edge only if what lies inside of it looks like the sheet and what lies
+  beyond it does not: the edge of the table, a keyboard beside the sheet or a line of print are
+  straight as well. A sheet that reaches out of the picture on one side, as a long receipt, ends
+  at the rim of the picture. Where no four such lines are found, the largest bright patch with
+  four corners is taken;
   where there is none either, the whole photo is the page. The same search runs on the live view
   of the camera a few times a second and draws the sheet it sees, so that it shows before the
   picture is taken whether the sheet will be found.
@@ -60,7 +64,9 @@ Every page has the same buttons above it, whatever it came from:
 Nothing of that touches the picture as delivered, so that each of it can be done again.
 
 Two more settings of a profile: **Fill dark rims** paints what is left of a dark ground along the
-edges in the color of the paper beside it, for a sheet whose corners were not hit exactly.
+edges in the color of the paper beside it, for a sheet whose corners were not hit exactly. How
+bright the paper is, is measured place by place, so that paper lying in the shade is no rim; print
+that the edge of the picture cuts through stays, and so does what is dark far into the page.
 **Turn every page** turns by a quarter to the left or the right or upside down, for a scanner the
 paper always lies the same wrong way on. It cannot be told top from bottom by itself.
 

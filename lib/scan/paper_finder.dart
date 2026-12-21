@@ -88,10 +88,14 @@ Uint8List _blurred(Uint8List gray, int w, int h) {
 /// A straight line in the picture: the points p with `nx * p.x + ny * p.y = c`. The normal
 /// (nx, ny) has the length 1 and points to the brighter side.
 class _Line {
-  _Line(this.nx, this.ny, this.c, this.votes);
+  _Line(this.nx, this.ny, this.c, this.votes, {this.rim = false});
 
   final double nx, ny, c;
   final int votes;
+
+  /// Whether this is no edge that was found but a rim of the picture, which a sheet that
+  /// reaches out of the picture ends at.
+  final bool rim;
 
   double get angle => math.atan2(ny, nx);
 
@@ -287,16 +291,31 @@ Quad? findPaperByEdges(Uint8List gray, int w, int h) {
     return hits / (steps + 1);
   }
 
+  /// The brightness at a place, `null` outside the picture.
+  int? dot(double px, double py) {
+    final x = px.round(), y = py.round();
+    return x < 0 || y < 0 || x >= w || y >= h ? null : gray[y * w + x];
+  }
+
   // Four lines make a sheet if the brighter side of each is the inside (a bright sheet), or of
   // each the outside (a dark sheet on a bright ground).
-  Quad? best;
-  var bestScore = 0.0;
+  // A sheet seen whole is taken before one that ends at a rim of the picture.
+  Quad? best, bestAtRim;
+  var bestScore = 0.0, bestScoreAtRim = 0.0;
   for (final inside in [1.0, -1.0]) {
     // Pairs of lines that face each other with room between them.
     final pairs = <(_Line, _Line)>[];
-    for (var i = 0; i < lines.length; i++) {
-      for (var j = i + 1; j < lines.length; j++) {
-        final a = lines[i], b = lines[j];
+    final sidesToTry = [
+      ...lines,
+      // The rims of the picture, looking the way the edges of such a sheet do.
+      _Line(inside, 0, inside * 1, 0, rim: true),
+      _Line(-inside, 0, -inside * (w - 2), 0, rim: true),
+      _Line(0, inside, inside * 1, 0, rim: true),
+      _Line(0, -inside, -inside * (h - 2), 0, rim: true),
+    ];
+    for (var i = 0; i < sidesToTry.length; i++) {
+      for (var j = i + 1; j < sidesToTry.length; j++) {
+        final a = sidesToTry[i], b = sidesToTry[j];
         if (_angleBetween(a.angle, b.angle) < math.pi - 0.6) continue;
         // The distance from one line to the other, measured into the sheet.
         final between = -inside * (a.c + b.c);
@@ -308,6 +327,8 @@ Quad? findPaperByEdges(Uint8List gray, int w, int h) {
       for (var q = p + 1; q < pairs.length; q++) {
         final (a, b) = pairs[p];
         final (c, d) = pairs[q];
+        // A sheet may reach out of the picture on one side: a long receipt does.
+        if ([a, b, c, d].where((line) => line.rim).length > 1) continue;
         final turn = _angleBetween(a.angle, c.angle);
         if (turn < 0.9 || turn > math.pi - 0.9) continue;
         final corners = [a.cross(c), c.cross(b), b.cross(d), d.cross(a)];
@@ -328,20 +349,100 @@ Quad? findPaperByEdges(Uint8List gray, int w, int h) {
         for (final (line, from, to) in sides) {
           final (x0, y0) = points[from];
           final (x1, y1) = points[to];
-          final part = support(line, x0, y0, x1, y1);
+          // A rim counts as little as an edge may: the sheet seen whole is the better find.
+          final part = line.rim ? 0.45 : support(line, x0, y0, x1, y1);
           sum += part;
           if (part < weakest) weakest = part;
         }
         if (weakest < 0.45) continue;
+        // What lies just inside every side has to be sheet. An edge of the table next to the
+        // sheet is straight and strong as well, but has table on both of its sides.
+        final cx = (points[0].$1 + points[1].$1 + points[2].$1 + points[3].$1) / 4;
+        final cy = (points[0].$2 + points[1].$2 + points[2].$2 + points[3].$2) / 4;
+        var sheetInside = true;
+        final steps = <int>[], tones = <int>[], grounds = <int>[], atRims = <(int, int)>[];
+        for (final (line, from, to) in sides) {
+          final (x0, y0) = points[from];
+          final (x1, y1) = points[to];
+          final near = <int>[], beyond = <int>[], farBeyond = <int>[];
+          // Farther in, at depths that no ruling of the sheet falls in step with.
+          final deep = <int>[];
+          for (var step = 3; step <= 17; step++) {
+            final px = x0 + (x1 - x0) * step / 20, py = y0 + (y1 - y0) * step / 20;
+            final dotNear = dot(px + inside * 4 * line.nx, py + inside * 4 * line.ny);
+            final dotBeyond = dot(px - inside * 4 * line.nx, py - inside * 4 * line.ny);
+            if (dotNear != null) near.add(dotNear);
+            if (dotBeyond != null) beyond.add(dotBeyond);
+            final dotFar = dot(px - inside * 9 * line.nx, py - inside * 9 * line.ny);
+            if (dotFar != null) farBeyond.add(dotFar);
+            for (final part in const [0.25, 0.3, 0.36, 0.43, 0.5]) {
+              final dotDeep = dot(px + (cx - px) * part, py + (cy - py) * part);
+              if (dotDeep != null) deep.add(dotDeep);
+            }
+          }
+          if (near.length < 8 || deep.length < 40) continue;
+          // At a rim the sheet goes on with its print, which is left out as farther in.
+          near.sort();
+          final here = line.rim
+              ? near[((inside > 0 ? 0.75 : 0.25) * (near.length - 1)).round()]
+              : _median(near);
+          // Print makes a bright sheet darker where it is, and a dark one brighter: the sheet
+          // itself is what shows between the print.
+          deep.sort();
+          final sheet = deep[((inside > 0 ? 0.75 : 0.25) * (deep.length - 1)).round()];
+          final uneven = (here - sheet).abs();
+          if (line.rim) {
+            atRims.add((here, uneven));
+            continue;
+          }
+          tones.add(here);
+          // A side close to the rim of the picture has nothing beyond it to compare with.
+          if (beyond.length < 8) continue;
+          // The sheet may be lit unevenly, but less so than it differs from what is around it.
+          final ground = _median(beyond);
+          grounds.add(ground);
+          var step = (here - ground).abs();
+          // Behind a line of print, or a fold, the sheet goes on: that is no edge of it.
+          if (farBeyond.length >= 8) step = math.min(step, (here - _median(farBeyond)).abs());
+          steps.add(step);
+          if (step < 8 || uneven > 12 && uneven > 0.6 * step) {
+            sheetInside = false;
+            break;
+          }
+        }
+        if (!sheetInside) continue;
+        if (tones.length > 1) {
+          // A sheet has one color along all of its edges, as far as the light lets it: a side
+          // that runs through something else, as the things beside the sheet, shows another.
+          final middle = _median([...tones]);
+          if (tones.any((tone) => (tone - middle).abs() > math.max(25, 0.25 * middle))) continue;
+        }
+        if (atRims.isNotEmpty) {
+          // At a rim the sheet goes on: what lies there looks like the sheet farther in, and
+          // not like the ground the sheet lies on.
+          if (grounds.isEmpty) continue;
+          final ground = _median([...grounds]);
+          if (atRims.any((rim) => rim.$2 > 12 && rim.$2 > 0.6 * (rim.$1 - ground).abs())) continue;
+        }
         final score = sum / 4 * math.sqrt(area);
-        if (score > bestScore) {
+        if (atRims.isNotEmpty) {
+          if (score > bestScoreAtRim) {
+            bestScoreAtRim = score;
+            bestAtRim = quad;
+          }
+        } else if (score > bestScore) {
           bestScore = score;
           best = quad;
         }
       }
     }
   }
-  return best;
+  return best ?? bestAtRim;
+}
+
+int _median(List<int> values) {
+  values.sort();
+  return values[values.length ~/ 2];
 }
 
 /// The four [points], in dots, as a quad that starts at the corner nearest to the top left of

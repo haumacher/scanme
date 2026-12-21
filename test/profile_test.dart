@@ -237,14 +237,61 @@ void main() {
       expect(photo.getPixel(300, 320).r, 15);
     });
 
-    test('leave print that reaches deep into the page alone', () {
+    test('leave paper alone that lies in the shade, and take the color of the paper beside them', () {
+      // A photo is darker towards its lower rim, down to well over half of its brightness; a
+      // sliver of the table shows at the very bottom.
+      final photo = img.Image(width: 600, height: 800);
+      for (final pixel in photo) {
+        final light = 230 - pixel.y * 110 ~/ 800;
+        pixel.setRgb(light, light, light);
+      }
+      img.fillRect(photo, x1: 0, y1: 794, x2: 599, y2: 799, color: img.ColorRgb8(20, 20, 20));
+      final before = photo.clone();
+
+      expect(paintDarkEdges(photo), isTrue);
+
+      // The paper in the shade stays as it is.
+      for (final (x, y) in [(300, 700), (300, 770), (5, 760), (594, 785), (300, 788)]) {
+        expect(photo.getPixel(x, y).r, before.getPixel(x, y).r, reason: 'at $x, $y');
+      }
+      // The sliver looks like the paper above it, not like the paper at the top of the page.
+      for (final x in [0, 300, 599]) {
+        expect(photo.getPixel(x, 798).r, closeTo(125, 12), reason: 'at $x');
+      }
+    });
+
+    test('leave print alone that the edge of the picture cuts through', () {
       final photo = page();
-      // A black bar from the edge to the middle is no rim beyond the band along the edge.
+      // Letters at the lower edge: dark, at the edge, but each of them short.
+      for (var x = 100; x < 500; x += 22) {
+        img.fillRect(photo, x1: x, y1: 780, x2: x + 9, y2: 799, color: img.ColorRgb8(15, 15, 15));
+      }
+
+      expect(paintDarkEdges(photo), isFalse);
+      expect(photo.getPixel(104, 795).r, 15);
+    });
+
+    test('leave alone what is dark deep into the page', () {
+      final photo = page();
+      // A black bar from the edge to the middle is no rim. Painting the part of it that lies
+      // along the edge would leave a step in it.
       img.fillRect(photo, x1: 0, y1: 300, x2: 300, y2: 340, color: img.ColorRgb8(15, 15, 15));
 
-      paintDarkEdges(photo);
+      expect(paintDarkEdges(photo), isFalse);
 
       expect(photo.getPixel(200, 320).r, 15);
+      expect(photo.getPixel(2, 320).r, 15);
+    });
+
+    test('paint a sliver though something else is dark deep into the page', () {
+      final photo = page();
+      img.fillRect(photo, x1: 0, y1: 300, x2: 300, y2: 340, color: img.ColorRgb8(15, 15, 15));
+      img.fillRect(photo, x1: 100, y1: 795, x2: 599, y2: 799, color: img.ColorRgb8(15, 15, 15));
+
+      expect(paintDarkEdges(photo), isTrue);
+
+      expect(photo.getPixel(2, 320).r, 15);
+      expect(photo.getPixel(300, 798).r, 240);
     });
 
     test('are not found on a clean page', () {

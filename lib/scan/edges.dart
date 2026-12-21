@@ -13,83 +13,51 @@ bool paintDarkEdges(img.Image page) {
   final height = page.height;
 
   final luminance = Uint8List(width * height);
-  final histogram = List.filled(256, 0);
   for (final pixel in page) {
-    final value = pixel.luminance.toInt();
-    luminance[pixel.y * width + pixel.x] = value;
-    histogram[value]++;
+    luminance[pixel.y * width + pixel.x] = pixel.luminance.toInt();
   }
 
-  // The paper is what most of the page looks like: the brightness four in five points stay below.
-  var paper = 255;
-  for (var below = width * height; paper > 0; paper--) {
-    below -= histogram[paper];
-    if (below < width * height * 0.8) break;
-  }
-  // A rim starts where the edge is clearly dark and reaches as far as it is not yet paper.
-  final dark = paper * 0.5;
-  final dim = paper * 0.78;
+  // Rims are looked for in a narrow band along the edges only. What lies farther in is the
+  // page, and says how bright and of which color the paper is. That changes over the page
+  // with the light, a photo being darker towards its rims, so it is taken cell by cell.
   final band = (width < height ? width : height) * 0.06;
+  int depthOf(int x, int y) => [x, y, width - 1 - x, height - 1 - y].reduce((a, b) => a < b ? a : b);
 
-  final rim = Uint8List(width * height);
-  final pending = <int>[];
-  void start(int x, int y) {
-    final point = y * width + x;
-    if (rim[point] == 0 && luminance[point] < dark) {
-      rim[point] = 1;
-      pending.add(point);
+  const cells = 24;
+  int cellOf(int x, int y) => (y * cells ~/ height) * cells + x * cells ~/ width;
+  final histograms = List.generate(cells * cells, (_) => Int32List(256));
+  final seen = Int32List(cells * cells);
+  for (var y = 0; y < height; y += 2) {
+    for (var x = 0; x < width; x += 2) {
+      if (depthOf(x, y) <= band) continue;
+      final cell = cellOf(x, y);
+      histograms[cell][luminance[y * width + x]]++;
+      seen[cell]++;
     }
   }
-
-  for (var x = 0; x < width; x++) {
-    start(x, 0);
-    start(x, height - 1);
-  }
-  for (var y = 0; y < height; y++) {
-    start(0, y);
-    start(width - 1, y);
-  }
-  if (pending.isEmpty) {
+  // The paper of a cell is what most of it looks like: the brightness four in five of its
+  // points stay below.
+  final paper = Float64List(cells * cells);
+  final known = List.generate(cells * cells, (cell) => seen[cell] >= 16);
+  if (!known.contains(true)) {
     return false;
   }
-  while (pending.isNotEmpty) {
-    final point = pending.removeLast();
-    final x = point % width;
-    final y = point ~/ width;
-    for (final (nextX, nextY) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]) {
-      if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height) continue;
-      final depth = [nextX, nextY, width - 1 - nextX, height - 1 - nextY].reduce((a, b) => a < b ? a : b);
-      final next = nextY * width + nextX;
-      if (rim[next] == 0 && depth <= band && luminance[next] < dim) {
-        rim[next] = 1;
-        pending.add(next);
-      }
+  for (var cell = 0; cell < cells * cells; cell++) {
+    if (!known[cell]) continue;
+    var value = 255;
+    for (var below = seen[cell]; value > 0; value--) {
+      below -= histograms[cell][value];
+      if (below < seen[cell] * 0.8) break;
     }
+    paper[cell] = value.toDouble();
   }
-
-  // The blurred line between rim and paper belongs to the rim.
-  const blur = 2;
-  for (var y = 0; y < height; y++) {
-    for (var x = 0; x < width; x++) {
-      if (rim[y * width + x] != 1) continue;
-      for (var nextY = y - blur < 0 ? 0 : y - blur; nextY <= y + blur && nextY < height; nextY++) {
-        for (var nextX = x - blur < 0 ? 0 : x - blur; nextX <= x + blur && nextX < width; nextX++) {
-          if (rim[nextY * width + nextX] == 0) rim[nextY * width + nextX] = 2;
-        }
-      }
-    }
-  }
-
-  // The color of the paper changes over the page with the light: it is taken cell by cell from
-  // the bright points that are no rim.
-  const cells = 24;
   final sums = Float64List(cells * cells * 3);
   final counts = Int32List(cells * cells);
   for (var y = 0; y < height; y += 2) {
     for (var x = 0; x < width; x += 2) {
-      final point = y * width + x;
-      if (rim[point] != 0 || luminance[point] < paper * 0.9) continue;
-      final cell = (y * cells ~/ height) * cells + x * cells ~/ width;
+      if (depthOf(x, y) <= band) continue;
+      final cell = cellOf(x, y);
+      if (!known[cell] || luminance[y * width + x] < paper[cell] * 0.9) continue;
       final pixel = page.getPixel(x, y);
       sums[cell * 3] += pixel.r;
       sums[cell * 3 + 1] += pixel.g;
@@ -97,19 +65,14 @@ bool paintDarkEdges(img.Image page) {
       counts[cell]++;
     }
   }
-  if (!counts.any((count) => count > 0)) {
-    return false;
-  }
   final colors = Float64List(cells * cells * 3);
-  final known = List.generate(cells * cells, (cell) => counts[cell] > 0);
   for (var cell = 0; cell < cells * cells; cell++) {
-    if (known[cell]) {
-      for (var channel = 0; channel < 3; channel++) {
-        colors[cell * 3 + channel] = sums[cell * 3 + channel] / counts[cell];
-      }
+    if (!known[cell]) continue;
+    for (var channel = 0; channel < 3; channel++) {
+      colors[cell * 3 + channel] = sums[cell * 3 + channel] / counts[cell];
     }
   }
-  // A cell without paper, as one that is all rim, takes the color of its neighbors.
+  // The cells in the band take what their neighbors farther in say.
   while (known.contains(false)) {
     final found = <int>[];
     for (var cell = 0; cell < cells * cells; cell++) {
@@ -123,6 +86,7 @@ bool paintDarkEdges(img.Image page) {
         if (y < cells - 1) cell + cells,
       ].where((neighbor) => known[neighbor]).toList();
       if (neighbors.isEmpty) continue;
+      paper[cell] = neighbors.fold(0.0, (sum, neighbor) => sum + paper[neighbor]) / neighbors.length;
       for (var channel = 0; channel < 3; channel++) {
         colors[cell * 3 + channel] =
             neighbors.fold(0.0, (sum, neighbor) => sum + colors[neighbor * 3 + channel]) / neighbors.length;
@@ -131,6 +95,107 @@ bool paintDarkEdges(img.Image page) {
     }
     for (final cell in found) {
       known[cell] = true;
+    }
+  }
+
+  // A rim starts where the edge is clearly darker than the paper beside it, and reaches as far
+  // as it is not yet paper.
+  final rim = Uint8List(width * height);
+  final pending = <int>[];
+  // Once around the picture. What is dark there for a short stretch only is print that the
+  // edge of the picture cuts through, and stays.
+  final around = <int>[
+    for (var x = 0; x < width; x++) x,
+    for (var y = 1; y < height; y++) y * width + width - 1,
+    for (var x = width - 2; x >= 0; x--) (height - 1) * width + x,
+    for (var y = height - 2; y > 0; y--) y * width,
+  ];
+  bool darkAt(int point) => luminance[point] < paper[cellOf(point % width, point ~/ width)] * 0.5;
+  final least = (width < height ? width : height) * 0.03;
+  // Starting where it is not dark, so that no stretch is cut in two.
+  final first = around.indexWhere((point) => !darkAt(point));
+  if (first < 0) {
+    return false;
+  }
+  var stretch = <int>[];
+  for (var n = 1; n <= around.length; n++) {
+    final point = around[(first + n) % around.length];
+    if (darkAt(point)) {
+      stretch.add(point);
+      continue;
+    }
+    if (stretch.length >= least) {
+      for (final dark in stretch) {
+        rim[dark] = 1;
+        pending.add(dark);
+      }
+    }
+    stretch = <int>[];
+  }
+  if (pending.isEmpty) {
+    return false;
+  }
+  while (pending.isNotEmpty) {
+    final point = pending.removeLast();
+    final x = point % width;
+    final y = point ~/ width;
+    for (final (nextX, nextY) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]) {
+      if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height) continue;
+      final next = nextY * width + nextX;
+      if (rim[next] == 0 &&
+          depthOf(nextX, nextY) <= band &&
+          luminance[next] < paper[cellOf(nextX, nextY)] * 0.78) {
+        rim[next] = 1;
+        pending.add(next);
+      }
+    }
+  }
+
+  // A rim is a sliver. What goes on as dark beyond the band is more than that: a part of the
+  // table the page was not cut out of, or a part of the page. Painting the band of it only
+  // would leave a step in it, so it stays as a whole.
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final point = y * width + x;
+      if (rim[point] != 0 || depthOf(x, y) <= band || depthOf(x, y) > band + 1) continue;
+      if (luminance[point] >= paper[cellOf(x, y)] * 0.78) continue;
+      for (final (nextX, nextY) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]) {
+        if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height) continue;
+        final next = nextY * width + nextX;
+        if (rim[next] == 1) {
+          rim[next] = 0;
+          pending.add(next);
+        }
+      }
+    }
+  }
+  while (pending.isNotEmpty) {
+    final point = pending.removeLast();
+    final x = point % width;
+    final y = point ~/ width;
+    for (final (nextX, nextY) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]) {
+      if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height) continue;
+      final next = nextY * width + nextX;
+      if (rim[next] == 1) {
+        rim[next] = 0;
+        pending.add(next);
+      }
+    }
+  }
+  if (!rim.contains(1)) {
+    return false;
+  }
+
+  // The blurred line between rim and paper belongs to the rim.
+  const blur = 2;
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      if (rim[y * width + x] != 1) continue;
+      for (var nextY = y - blur < 0 ? 0 : y - blur; nextY <= y + blur && nextY < height; nextY++) {
+        for (var nextX = x - blur < 0 ? 0 : x - blur; nextX <= x + blur && nextX < width; nextX++) {
+          if (rim[nextY * width + nextX] == 0) rim[nextY * width + nextX] = 2;
+        }
+      }
     }
   }
 
