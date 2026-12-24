@@ -1,0 +1,161 @@
+name: Build ScanMe
+
+# Every push to main and every pull request is analyzed, tested and built. A tag v* additionally
+# builds the signed app, creates a GitHub release and uploads to Google Play. See RELEASE.md.
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.47.2'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+  debug-build:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Build debug APK
+        run: flutter build apk --debug
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check version and changelog
+        id: version
+        run: |
+          VERSION=$(sed -n -E 's/^version: *([^+ ]+)\+([0-9]+) *$/\1/p' pubspec.yaml)
+          VERSION_CODE=$(sed -n -E 's/^version: *([^+ ]+)\+([0-9]+) *$/\2/p' pubspec.yaml)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          # A preview tag (v1.1.0-rc1) belongs to the version 1.1.0.
+          if [ "${TAG_VERSION%-rc*}" != "$VERSION" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match version $VERSION in pubspec.yaml"
+            exit 1
+          fi
+          CHANGELOG="fastlane/metadata/android/en-US/changelogs/$VERSION_CODE.txt"
+          if [ ! -s "$CHANGELOG" ]; then
+            echo "::error::$CHANGELOG is missing or empty"
+            exit 1
+          fi
+          if [ "$(LC_ALL=C.UTF-8 wc -m < "$CHANGELOG")" -gt 500 ]; then
+            echo "::error::$CHANGELOG exceeds the 500-character limit of Google Play"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/whatsnew"
+          cp "$CHANGELOG" "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
+          echo "name=ScanMe $TAG_VERSION" >> "$GITHUB_OUTPUT"
+          echo "changelog=$CHANGELOG" >> "$GITHUB_OUTPUT"
+
+      - name: Set up signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The secret $name is not set, see RELEASE.md"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/keystore.jks
+          # A backslash has a meaning in a properties file.
+          {
+            printf 'storeFile=keystore.jks\n'
+            printf 'storePassword=%s\n' "${KEYSTORE_PASSWORD//\\/\\\\}"
+            printf 'keyAlias=%s\n' "${KEY_ALIAS//\\/\\\\}"
+            printf 'keyPassword=%s\n' "${KEY_PASSWORD//\\/\\\\}"
+          } > android/key.properties
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build release APK
+        run: flutter build apk
+
+      # Google Play accepts only app bundles.
+      - name: Build release app bundle
+        run: flutter build appbundle
+
+      # The first bundle of an app has to be uploaded to the Play Console by hand.
+      - name: Keep the app bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-release-bundle
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ${{ steps.version.outputs.name }}
+          body_path: ${{ steps.version.outputs.changelog }}
+          files: build/app/outputs/flutter-apk/app-release.apk
+          fail_on_unmatched_files: true
+          # -rcN tags are previews: a GitHub pre-release only, no upload to Google Play.
+          prerelease: ${{ contains(github.ref_name, '-rc') }}
+
+      # To the open testing track ("beta" in the API); promotion to production happens by hand in
+      # the Play Console. Switched on by the repository variable PLAY_UPLOAD once the app exists there.
+      - name: Upload to Google Play (open testing)
+        if: ${{ !contains(github.ref_name, '-rc') && vars.PLAY_UPLOAD == 'true' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: de.haumacher.scanme
+          releaseFiles: build/app/outputs/bundle/release/app-release.aab
+          tracks: beta
+          status: completed
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew

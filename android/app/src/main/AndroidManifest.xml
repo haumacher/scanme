@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Talking to the scanner and to the server. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Reaching devices in the local network. From Android 17 on (target SDK 37) the user has to
@@ -7,6 +8,9 @@
     <!-- Scanning with the camera of the phone. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- The camera plugin asks for these to record videos; ScanMe only takes pictures. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
     <!-- Scanners offer eSCL over plain HTTP. A document application is talked to over
          HTTPS; plain HTTP is taken only for one in the local network, and only if typed in so. -->
     <application

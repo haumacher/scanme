@@ -1,0 +1,5 @@
+First version:
+* Scan with network scanners (eSCL/AirScan and WSD) or the camera
+* Crop, straighten, turn and reorder pages
+* Send as PDF or pictures to a folder, WebDAV, Nextcloud, Paperless-ngx, SFTP, S3, HTTP or another app
+* Connect a WebDAV folder with a QR code

@@ -1,0 +1,17 @@
+ScanMe scans paper with the scanner in your network or the camera of your phone and sends the pages as a PDF or as pictures to the place you choose.
+
+Scanning
+* Finds network scanners that speak eSCL (AirScan) or WSD by itself, without a driver
+* Scans from the glass or from the document feeder, in color or gray
+* Takes pages with the camera, finds the sheet in the picture and straightens it
+* Remembers scanner profiles, for example one for letters and one for photos
+* Crop, turn, reorder, remove or rescan single pages
+
+Sending
+* Folders on the phone and online disks whose apps are installed
+* WebDAV, for example Nextcloud, ownCloud or a NAS
+* Paperless-ngx
+* SFTP, S3 buckets and HTTP upload
+* Every app that takes files, through the share dialog
+
+Set up a WebDAV folder or Nextcloud by scanning a QR code. Scans go straight from your phone to the destination you set up; ScanMe has no server of its own and needs no account.

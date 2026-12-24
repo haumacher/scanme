@@ -240,3 +240,6 @@ libsecret (package `libsecret-1-dev`), running needs `libsecret-1-0`.
     dart run tool/wsd_scan.dart page.jpg    # one page from the first WSD scanner
     dart run tool/wsd_scan.dart page.jpg 192.168.1.50   # one page from the scanner at an address
     dart run tool/send_to.dart sftp '{"host":"nas","user":"me","password":"…"}'   # try a destination
+
+How a version is released and published on Google Play is described in [RELEASE.md](RELEASE.md),
+what ScanMe does with data in [PRIVACY.md](PRIVACY.md).
