@@ -52,8 +52,8 @@ That can be chosen only before the first release.
 
 1. Create the app "ScanMe" with the package `de.haumacher.scanme`.
 2. Fill in the store listing from `fastlane/metadata/android/en-US`: title, descriptions,
-   `images/icon.png` and `images/featureGraphic.png`. At least two screenshots of a phone are
-   needed as well; they are still to be made. The workflow does not upload the listing.
+   `images/icon.png`, `images/featureGraphic.png` and the screenshots in
+   `images/phoneScreenshots`. The workflow does not upload the listing.
 3. Fill in the declarations under "App content". The privacy policy is
    <https://github.com/haumacher/scanme/blob/main/PRIVACY.md>. For the data safety form: the
    library that reads QR codes (ML Kit) collects device information, an ID of the installation
