@@ -53,6 +53,33 @@ void main() {
     expect(capabilities.maxHeight, 3300);
   });
 
+  test('lays the region where the feeder guides the sheet', () {
+    String feeder(String position) =>
+        '<c xmlns:pwg="p" xmlns:scan="s"><scan:Platen><scan:MaxWidth>3000</scan:MaxWidth></scan:Platen>'
+        '<scan:Adf><scan:AdfSimplexInputCaps><scan:MaxWidth>2550</scan:MaxWidth></scan:AdfSimplexInputCaps>'
+        '<scan:Justification><pwg:XImagePosition>$position</pwg:XImagePosition></scan:Justification>'
+        '</scan:Adf></c>';
+    int offset(String position, {ScanSource source = ScanSource.feeder, int width = ScanSettings.a4Width}) =>
+        ScanSettings(
+          source: source,
+          width: width,
+        ).fitting(ScannerCapabilities.parse(feeder(position))).xOffset;
+
+    expect(offset('Center'), 35);
+    expect(offset('Right'), 70);
+    expect(offset('Left'), 0);
+    expect(offset('Center', width: 2550), 0);
+    expect(offset('Center', width: 2800), 0);
+    // On the glass the paper lies in the corner.
+    expect(offset('Center', source: ScanSource.platen), 0);
+    expect(
+      const ScanSettings(source: ScanSource.feeder)
+          .fitting(ScannerCapabilities.parse(feeder('Center')))
+          .toXml(),
+      contains('<pwg:XOffset>35</pwg:XOffset>'),
+    );
+  });
+
   test('cuts the region down to what the scanner can take', () {
     final settings = const ScanSettings().fitting(ScannerCapabilities.parse(_capabilities));
 

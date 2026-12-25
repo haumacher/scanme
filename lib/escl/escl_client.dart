@@ -19,6 +19,8 @@ class ScannerCapabilities {
     required this.maxWidth,
     required this.maxHeight,
     this.duplex = false,
+    this.feederWidth,
+    this.feederPosition,
   });
 
   /// The name of the device, for example "Brother ADS-1700W".
@@ -45,6 +47,26 @@ class ScannerCapabilities {
   /// Whether the feeder can scan both sides of a sheet.
   final bool duplex;
 
+  /// The width of the widest sheet the feeder takes in 1/300 inch, if the device reports it.
+  final int? feederWidth;
+
+  /// Where the feeder guides a sheet narrower than that: `Left`, `Center` or `Right`, if the
+  /// device reports it.
+  final String? feederPosition;
+
+  /// How far from the left a sheet of the given width lies in the feeder, in 1/300 inch.
+  int feederOffset(int width) {
+    final room = (feederWidth ?? width) - width;
+    if (room <= 0) {
+      return 0;
+    }
+    return switch (feederPosition) {
+      'Center' => room ~/ 2,
+      'Right' => room,
+      _ => 0,
+    };
+  }
+
   /// Reads the answer of the scanner to `ScannerCapabilities`.
   factory ScannerCapabilities.parse(String xml) {
     final root = XmlDocument.parse(xml).rootElement;
@@ -57,6 +79,7 @@ class ScannerCapabilities {
       root,
       'XResolution',
     ).map((e) => int.tryParse(e.innerText.trim())).nonNulls.toSet().toList()..sort();
+    final feeder = _all(root, 'Adf').firstOrNull;
 
     return ScannerCapabilities(
       makeAndModel: _text(root, 'MakeAndModel'),
@@ -67,6 +90,8 @@ class ScannerCapabilities {
       maxWidth: _max(root, 'MaxWidth'),
       maxHeight: _max(root, 'MaxHeight'),
       duplex: _all(root, 'AdfDuplexInputCaps').isNotEmpty,
+      feederWidth: feeder == null ? null : _max(feeder, 'MaxWidth'),
+      feederPosition: feeder == null ? null : _text(feeder, 'XImagePosition'),
     );
   }
 
@@ -94,6 +119,7 @@ class ScanSettings {
     this.duplex = false,
     this.width = a4Width,
     this.height = a4Height,
+    this.xOffset = 0,
   });
 
   /// The width of an A4 page in 1/300 inch.
@@ -121,18 +147,24 @@ class ScanSettings {
   /// The height of the scanned region in 1/300 inch.
   final int height;
 
-  /// These settings with the region cut down to what the scanner can take.
+  /// How far from the left the scanned region begins, in 1/300 inch.
+  final int xOffset;
+
+  /// These settings with the region cut down to what the scanner can take, and laid where the
+  /// feeder guides the sheet.
   ScanSettings fitting(ScannerCapabilities capabilities) {
     final maxWidth = capabilities.maxWidth;
     final maxHeight = capabilities.maxHeight;
+    final fittingWidth = maxWidth != null && maxWidth < width ? maxWidth : width;
     return ScanSettings(
       source: source,
       resolution: resolution,
       colorMode: colorMode,
       documentFormat: documentFormat,
       duplex: duplex,
-      width: maxWidth != null && maxWidth < width ? maxWidth : width,
+      width: fittingWidth,
       height: maxHeight != null && maxHeight < height ? maxHeight : height,
+      xOffset: source == ScanSource.feeder ? capabilities.feederOffset(fittingWidth) : 0,
     );
   }
 
@@ -156,7 +188,7 @@ class ScanSettings {
               'pwg:ScanRegion',
               nest: () {
                 builder.element('pwg:ContentRegionUnits', nest: 'escl:ThreeHundredthsOfInches');
-                builder.element('pwg:XOffset', nest: 0);
+                builder.element('pwg:XOffset', nest: xOffset);
                 builder.element('pwg:YOffset', nest: 0);
                 builder.element('pwg:Width', nest: width);
                 builder.element('pwg:Height', nest: height);

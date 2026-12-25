@@ -17,12 +17,15 @@ class SaneException implements Exception {
 
 /// An option of a SANE device as `scanimage -A` lists it.
 class SaneOption {
-  SaneOption(this.name, this.values);
+  SaneOption(this.name, this.values, [this.current]);
 
   final String name;
 
   /// The possible values as written by `scanimage`, for example `100|300dpi` or `50..1200dpi`.
   final String values;
+
+  /// The value the option has when it is not set, if the device tells.
+  final String? current;
 
   /// The single choices of an option that offers a list of words.
   List<String> get choices => values.split('|');
@@ -49,12 +52,13 @@ class SaneOption {
   /// Reads the options that can be set out of what `scanimage -A` prints.
   static Map<String, SaneOption> parse(String help) {
     // "--resolution 100|300dpi [300]", "--preview[=(yes|no)] [no]", "-x 0..215.9mm [215.9]"
-    final line = RegExp(r'^\s+--?([\w-]+)(?:\[=\(|\s)(\S+).*$', multiLine: true);
+    // The choices may hold spaces: "--source ADF|ADF Duplex [ADF]".
+    final line = RegExp(r'^\s+--?([\w-]+)(?:\[=\(|\s)(.+?)(?:\)\])?(?:\s+\[([^\]]*)\].*)?$', multiLine: true);
     return {
       for (final match in line.allMatches(help))
         // An option the device lists as inactive is refused when it is set.
         if (!match.group(0)!.trimRight().endsWith('[inactive]'))
-          match.group(1)!: SaneOption(match.group(1)!, match.group(2)!),
+          match.group(1)!: SaneOption(match.group(1)!, match.group(2)!, match.group(3)),
     };
   }
 }
@@ -132,6 +136,19 @@ class SaneScanner implements Scanner {
       final most = options[name]?.max;
       if (most != null) {
         arguments.addAll(['-$name', '${wanted == null || wanted > most ? most : wanted}']);
+      }
+    }
+    // A feeder may guide a sheet narrower than itself in the middle or on the right.
+    final widest = options['x']?.max;
+    final width = scan.paper?.widthMm;
+    if (source == ScanSource.feeder && options.containsKey('l') && widest != null && width != null) {
+      final offset = switch (options['adf-justification-x']?.current) {
+        'center' => (widest - width) / 2,
+        'right' => widest - width,
+        _ => 0.0,
+      };
+      if (offset > 0) {
+        arguments.addAll(['-l', offset.toStringAsFixed(2)]);
       }
     }
     // Devices name their sources as they like: "ADF", "Automatic Document Feeder", "Flatbed".

@@ -87,6 +87,24 @@ void main() {
     ]);
   });
 
+  test('scans both sides, and where the feeder guides the sheet', () {
+    final options = SaneOption.parse('''
+    --source ADF|ADF Duplex [ADF]
+    -l 0..215.9mm [0]
+    -x 0..215.9mm [215.9]
+    --adf-justification-x <string> [center] [read-only]
+''');
+
+    List<String> arguments({PaperSize? paper}) => SaneScanner.arguments(
+      'dev',
+      options,
+      ScanOptions(source: ScanSource.feeder, duplex: true, paper: paper),
+    );
+    expect(options['source']!.choices, ['ADF', 'ADF Duplex']);
+    expect(arguments(paper: PaperSize.a4), containsAllInOrder(['-l', '2.95', '--source=ADF Duplex']));
+    expect(arguments(paper: null), isNot(contains('-l')));
+  });
+
   test('refuses the feeder of a device without one', () {
     final options = SaneOption.parse('    --source Flatbed [Flatbed]\n');
 
