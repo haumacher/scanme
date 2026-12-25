@@ -278,6 +278,39 @@ void main() {
       }
     });
 
+    test('finds a magazine that is darker than the table in one place and brighter in another', () {
+      // Along each edge the print changes between bright and dark, on a ground in between.
+      final corners = [(120, 250), (790, 230), (810, 960), (105, 980)];
+      final photo = photoOf(corners, ground: 125);
+      for (final pixel in photo) {
+        // The place on the sheet, which is almost a rectangle.
+        final across = (pixel.x - 120) / 670, down = (pixel.y - 250) / 730;
+        final left = 120 - 15 * down, right = 790 + 20 * down;
+        final top = 250 - 20 * across, bottom = 980 - 20 * across;
+        final u = (pixel.x - left) / (right - left), v = (pixel.y - top) / (bottom - top);
+        if (u < 0 || v < 0 || u > 1 || v > 1) continue;
+        final value = const [
+          [230, 40, 215, 60],
+          [35, 90, 200, 225],
+          [220, 180, 50, 30],
+          [50, 235, 25, 210],
+        ][(v * 4).floor().clamp(0, 3)][(u * 4).floor().clamp(0, 3)];
+        pixel.setRgb(value, value, value);
+      }
+      for (var turn = 0; turn < 4; turn++) {
+        final found = findPaper(turn == 0 ? photo : img.copyRotate(photo, angle: 90 * turn));
+        expect(found, isNotNull, reason: 'turned by $turn');
+        final back = found!.turned(-turn).corners;
+        for (final (x, y) in corners) {
+          expect(
+            back.any((corner) => (corner.x * 900 - x).abs() < 20 && (corner.y * 1200 - y).abs() < 20),
+            isTrue,
+            reason: 'corner ($x, $y) in $found, turned by $turn',
+          );
+        }
+      }
+    });
+
     test('is quick enough for the live view of a camera', () {
       final photo = photoOf([(250, 200), (650, 220), (780, 1000), (120, 960)]);
       final small = img.copyResize(photo, width: 192, height: 256);

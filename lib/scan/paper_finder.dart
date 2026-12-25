@@ -36,7 +36,8 @@ Quad? findPaper(img.Image photo) {
 /// The edges of the sheet are looked for first: four straight lines that are brighter on the
 /// same side each, the inner or the outer one, and that enclose a good part of the picture.
 /// That also finds a white sheet on a table nearly as bright, as long as its edge shows. Where
-/// no four such lines are found, the largest bright patch with four corners is taken.
+/// no four such lines are found, or only faint ones, a sheet with pictures up to its edges is
+/// looked for, and then the largest bright patch with four corners.
 Quad? findPaperInGray(Uint8List gray, int width, int height) {
   if (width < 16 || height < 16) {
     return null;
@@ -301,7 +302,7 @@ Quad? findPaperByEdges(Uint8List gray, int w, int h) {
   // each the outside (a dark sheet on a bright ground).
   // A sheet seen whole is taken before one that ends at a rim of the picture.
   Quad? best, bestAtRim;
-  var bestScore = 0.0, bestScoreAtRim = 0.0;
+  var bestScore = 0.0, bestScoreAtRim = 0.0, bestSupport = 0.0;
   for (final inside in [1.0, -1.0]) {
     // Pairs of lines that face each other with room between them.
     final pairs = <(_Line, _Line)>[];
@@ -455,12 +456,204 @@ Quad? findPaperByEdges(Uint8List gray, int w, int h) {
           }
         } else if (score > bestScore) {
           bestScore = score;
+          bestSupport = sum / 4;
           best = quad;
         }
       }
     }
   }
+  // Edges that show only in part may be those of a picture on the sheet.
+  if (best == null || bestSupport < 0.85) {
+    final printed = _byGround(gray, w, h, strength, direction, faint);
+    if (printed != null && (best == null || printed.$2 > bestSupport)) {
+      return printed.$1;
+    }
+  }
   return best ?? bestAtRim;
+}
+
+/// [line] laid exactly through the [dots] of an edge along it.
+_Line _through(List<int> dots, Float32List direction, int w, _Line line) {
+  var n = 0, sumX = 0.0, sumY = 0.0, sumXX = 0.0, sumYY = 0.0, sumXY = 0.0;
+  for (final at in dots) {
+    final x = at % w, y = at ~/ w;
+    if ((x * line.nx + y * line.ny - line.c).abs() > 2) continue;
+    final turn = _angleBetween(direction[at], line.angle);
+    if (turn > 0.3 && turn < math.pi - 0.3) continue;
+    n++;
+    sumX += x;
+    sumY += y;
+    sumXX += x * x;
+    sumYY += y * y;
+    sumXY += x * y;
+  }
+  if (n < 8) return line;
+  final meanX = sumX / n, meanY = sumY / n;
+  final xx = sumXX / n - meanX * meanX, yy = sumYY / n - meanY * meanY, xy = sumXY / n - meanX * meanY;
+  final along = 0.5 * math.atan2(2 * xy, xx - yy);
+  var nx = -math.sin(along), ny = math.cos(along);
+  if (nx * line.nx + ny * line.ny < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  return _Line(nx, ny, nx * meanX + ny * meanY, line.votes);
+}
+
+/// The sheet by what is around it: four edges with the same ground beyond each of them.
+///
+/// A sheet with pictures up to its edges, as a magazine, is brighter than the table in one place
+/// and darker in the next, even along the same edge. So here an edge counts whichever side of it
+/// is the brighter one. Answers the sheet and the part of its sides that shows an edge.
+(Quad, double)? _byGround(
+  Uint8List gray,
+  int w,
+  int h,
+  Uint16List strength,
+  Float32List direction,
+  int faint,
+) {
+  // The direction across an edge, no matter which side is brighter: 0 to 179 degrees.
+  final diagonal = math.sqrt(w * w + h * h).ceil(), rhos = 2 * diagonal + 1;
+  final votes = Int32List(180 * rhos);
+  final cosines = [for (var t = 0; t < 180; t++) math.cos(t * math.pi / 180)];
+  final sines = [for (var t = 0; t < 180; t++) math.sin(t * math.pi / 180)];
+  // Of an edge only its crest counts, but that also where it is faint.
+  final crest = <int>[];
+  for (var y = 2; y < h - 2; y++) {
+    for (var x = 2; x < w - 2; x++) {
+      final at = y * w + x;
+      if (strength[at] < faint) continue;
+      final step = math.cos(direction[at]).round() + w * math.sin(direction[at]).round();
+      if (strength[at] >= strength[at - step] && strength[at] > strength[at + step]) crest.add(at);
+    }
+  }
+  // The print next to the edge turns its direction a little from dot to dot.
+  for (final at in crest) {
+    final t0 = (direction[at] * 180 / math.pi).round() + 360;
+    for (var dt = -10; dt <= 10; dt++) {
+      final t = (t0 + dt) % 180;
+      final rho = ((at % w) * cosines[t] + (at ~/ w) * sines[t]).round() + diagonal;
+      for (var off = math.max(0, rho - 1); off <= math.min(rhos - 1, rho + 1); off++) {
+        votes[t * rhos + off]++;
+      }
+    }
+  }
+  final least = (math.min(w, h) * 0.4).round();
+  final cells = [
+    for (var cell = 0; cell < votes.length; cell++)
+      if (votes[cell] >= least) cell,
+  ]..sort((a, b) => votes[b].compareTo(votes[a]));
+  final lines = <_Line>[];
+  final taken = <(int, int)>[];
+  for (final cell in cells) {
+    final t = cell ~/ rhos, rho = cell % rhos - diagonal;
+    if (taken.any((other) {
+      final dt = (t - other.$1).abs();
+      // Half a turn on, the same line has the opposite distance.
+      return dt < 4 && (rho - other.$2).abs() < 4 || dt > 176 && (rho + other.$2).abs() < 4;
+    })) {
+      continue;
+    }
+    taken.add((t, rho));
+    lines.add(_through(crest, direction, w, _Line(cosines[t], sines[t], rho.toDouble(), votes[cell])));
+    if (lines.length >= 60) break;
+  }
+
+  double support(_Line line, (double, double) from, (double, double) to) {
+    final dx = to.$1 - from.$1, dy = to.$2 - from.$2;
+    final steps = math.max(1, math.sqrt(dx * dx + dy * dy).round());
+    var hits = 0;
+    for (var step = 0; step <= steps; step++) {
+      final px = from.$1 + dx * step / steps, py = from.$2 + dy * step / steps;
+      for (var off = -2; off <= 2; off++) {
+        final x = (px + off * line.nx).round(), y = (py + off * line.ny).round();
+        if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+        final at = y * w + x;
+        if (strength[at] < faint) continue;
+        final turn = _angleBetween(direction[at], line.angle);
+        if (turn < 0.45 || turn > math.pi - 0.45) {
+          hits++;
+          break;
+        }
+      }
+    }
+    return hits / (steps + 1);
+  }
+
+  final pairs = <(_Line, _Line)>[];
+  for (var i = 0; i < lines.length; i++) {
+    for (var j = i + 1; j < lines.length; j++) {
+      final a = lines[i], b = lines[j];
+      final turn = _angleBetween(a.angle, b.angle);
+      if (turn > 0.35 && turn < math.pi - 0.35) continue;
+      // The distance between the two at the middle of the picture.
+      final outA = a.c - (a.nx * w / 2 + a.ny * h / 2), outB = b.c - (b.nx * w / 2 + b.ny * h / 2);
+      if ((turn < 1 ? outA - outB : outA + outB).abs() < math.min(w, h) * 0.2) continue;
+      pairs.add((a, b));
+    }
+  }
+  (Quad, double)? best;
+  var bestScore = 0.0;
+  for (var p = 0; p < pairs.length; p++) {
+    for (var q = p + 1; q < pairs.length; q++) {
+      final (a, b) = pairs[p];
+      final (c, d) = pairs[q];
+      final turn = _angleBetween(a.angle, c.angle);
+      if (turn < 0.9 || turn > math.pi - 0.9) continue;
+      final points = [?a.cross(c), ?c.cross(b), ?b.cross(d), ?d.cross(a)];
+      if (points.length < 4) continue;
+      if (points.any((at) => at.$1 < 0 || at.$2 < 0 || at.$1 > w - 1 || at.$2 > h - 1)) continue;
+      final quad = _ordered(points, w, h);
+      if (quad == null || quad.area < 0.10) continue;
+      final root = math.sqrt(quad.area);
+      if (root <= bestScore) continue;
+      final sides = [(c, 0, 1), (b, 1, 2), (d, 2, 3), (a, 3, 0)];
+      var sum = 0.0, clear = true;
+      for (final (line, from, to) in sides) {
+        final part = support(line, points[from], points[to]);
+        sum += part;
+        if (part < 0.7) {
+          clear = false;
+          break;
+        }
+      }
+      if (!clear || sum / 4 * root <= bestScore) continue;
+      // The same ground lies beyond every side.
+      final cx = points.fold(0.0, (sum, at) => sum + at.$1) / 4,
+          cy = points.fold(0.0, (sum, at) => sum + at.$2) / 4;
+      final grounds = <int>[];
+      for (final (line, from, to) in sides) {
+        final (x0, y0) = points[from];
+        final (x1, y1) = points[to];
+        final outward = line.nx * cx + line.ny * cy > line.c ? -1 : 1;
+        final beyond = <int>[];
+        for (var step = 1; step <= 19; step++) {
+          for (final depth in const [4, 6, 8]) {
+            final x = (x0 + (x1 - x0) * step / 20 + outward * depth * line.nx).round();
+            final y = (y0 + (y1 - y0) * step / 20 + outward * depth * line.ny).round();
+            if (x >= 0 && y >= 0 && x < w && y < h) beyond.add(gray[y * w + x]);
+          }
+        }
+        if (beyond.length < 20) continue;
+        beyond.sort();
+        final ground = beyond[beyond.length ~/ 2];
+        if (beyond[beyond.length * 9 ~/ 10] - beyond[beyond.length ~/ 10] > math.max(30, 0.65 * ground)) {
+          clear = false;
+        }
+        grounds.add(ground);
+      }
+      if (!clear || grounds.length < 3) continue;
+      final around = _median([...grounds]);
+      // The shade of the phone may lie on one side.
+      if (grounds.any((ground) => (ground - around).abs() > math.max(20, 0.5 * around))) continue;
+      if (grounds.where((ground) => (ground - around).abs() > math.max(20, 0.25 * around)).length > 1) {
+        continue;
+      }
+      bestScore = sum / 4 * root;
+      best = (quad, sum / 4);
+    }
+  }
+  return best;
 }
 
 int _median(List<int> values) {

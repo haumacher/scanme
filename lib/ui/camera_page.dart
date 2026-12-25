@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -118,19 +119,14 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     // which green stands for the brightness.
     final each = frame.format.group == ImageFormatGroup.bgra8888 ? 4 : 1;
     final offset = each == 4 ? 1 : 0;
-    final step = ((frame.width > frame.height ? frame.width : frame.height) / paperSearchSide).ceil().clamp(
-      1,
-      64,
+    final (gray, width, height) = smallGray(
+      plane.bytes,
+      frame.width,
+      frame.height,
+      bytesPerRow: plane.bytesPerRow,
+      each: each,
+      offset: offset,
     );
-    final width = frame.width ~/ step, height = frame.height ~/ step;
-    final gray = Uint8List(width * height);
-    for (var y = 0; y < height; y++) {
-      final row = y * step * plane.bytesPerRow;
-      for (var x = 0; x < width; x++) {
-        final at = row + x * step * each + offset;
-        gray[y * width + x] = at < plane.bytes.length ? plane.bytes[at] : 0;
-      }
-    }
     var found = findPaperInGray(gray, width, height);
     if (found != null && Platform.isAndroid) {
       // The frames come as the sensor lies in the phone, the view as the phone is held.
@@ -340,4 +336,41 @@ class _SheetPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SheetPainter old) => old.sheet != sheet || old.color != color;
+}
+
+/// A frame of the camera as the small gray picture a sheet is searched in, with its width and
+/// height. A dot takes [each] bytes, of which the one at [offset] is its brightness.
+///
+/// Every dot of the small picture is the mean of several dots of the frame. One alone would make
+/// noise of the print on the sheet and of a cloth below it.
+(Uint8List, int, int) smallGray(
+  Uint8List bytes,
+  int frameWidth,
+  int frameHeight, {
+  required int bytesPerRow,
+  int each = 1,
+  int offset = 0,
+}) {
+  final step = (math.max(frameWidth, frameHeight) / paperSearchSide).ceil().clamp(1, 64);
+  final width = frameWidth ~/ step, height = frameHeight ~/ step;
+  final gray = Uint8List(width * height);
+  // About four by four dots of each block are enough.
+  final stride = math.max(1, step ~/ 4);
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      var sum = 0, count = 0;
+      for (var dy = stride ~/ 2; dy < step; dy += stride) {
+        final row = (y * step + dy) * bytesPerRow + x * step * each + offset;
+        for (var dx = stride ~/ 2; dx < step; dx += stride) {
+          final at = row + dx * each;
+          if (at < bytes.length) {
+            sum += bytes[at];
+            count++;
+          }
+        }
+      }
+      gray[y * width + x] = count == 0 ? 0 : sum ~/ count;
+    }
+  }
+  return (gray, width, height);
 }
