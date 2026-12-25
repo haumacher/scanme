@@ -27,6 +27,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
   late final _name = TextEditingController(text: widget.profile.name);
   late Scanner _scanner = widget.profile.scanner;
   late ScanSource _source = widget.profile.options.source;
+  late bool _duplex = widget.profile.options.duplex;
   late ScanColor _color = widget.profile.options.color;
   late int _resolution = widget.profile.options.resolution;
   late PaperSize? _paper = widget.profile.options.paper;
@@ -45,7 +46,13 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
   ScanProfile get _edited => widget.profile.copyWith(
     name: _name.text.trim().isEmpty ? _scanner.name : _name.text.trim(),
     scanner: _scanner,
-    options: ScanOptions(source: _source, resolution: _resolution, color: _color, paper: _paper),
+    options: ScanOptions(
+      source: _source,
+      resolution: _resolution,
+      color: _color,
+      paper: _paper,
+      duplex: _duplex,
+    ),
     trim: _trim,
     straighten: _straighten,
     cleanEdges: _cleanEdges,
@@ -128,6 +135,16 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
               selected: {_source},
               onSelectionChanged: (value) => setState(() => _source = value.single),
             ),
+            if (_source == ScanSource.feeder)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Scan both sides'),
+                subtitle: const Text(
+                  'Two pages from every sheet. A scanner that cannot do that scans the front only.',
+                ),
+                value: _duplex,
+                onChanged: (value) => setState(() => _duplex = value),
+              ),
             const _Label('Color'),
             SegmentedButton<ScanColor>(
               segments: const [

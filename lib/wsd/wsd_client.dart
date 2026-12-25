@@ -31,7 +31,7 @@ class WsdSourceCapabilities {
 
 /// What a WSD scanner can do, as it reports it itself.
 class WsdCapabilities {
-  WsdCapabilities({required this.name, required this.formats, required this.sources});
+  WsdCapabilities({required this.name, required this.formats, required this.sources, this.duplex = false});
 
   /// The name of the device.
   final String? name;
@@ -41,6 +41,9 @@ class WsdCapabilities {
 
   /// The sources the device has with what each can do.
   final Map<ScanSource, WsdSourceCapabilities> sources;
+
+  /// Whether the feeder can scan both sides of a sheet.
+  final bool duplex;
 
   /// The format to ask for to get JPEG pictures, or `null` if the device delivers none.
   String? get jpegFormat => const ['jfif', 'exif'].where(formats.contains).firstOrNull;
@@ -64,6 +67,7 @@ class WsdCapabilities {
       name: Soap.text(root, 'ScannerName'),
       formats: Soap.all(root, 'FormatValue').map((e) => e.innerText.trim()).toSet(),
       sources: sources,
+      duplex: const {'1', 'true'}.contains(Soap.text(feeder, 'ADFSupportsDuplex')?.toLowerCase()),
     );
   }
 
@@ -195,6 +199,21 @@ class WsdClient {
         ? 'RGB24'
         : limits.colors.first;
 
+    final duplex = options.duplex && source == ScanSource.feeder && capabilities.duplex;
+    final side =
+        '<sca:ScanRegion>'
+        '<sca:ScanRegionXOffset>0</sca:ScanRegionXOffset>'
+        '<sca:ScanRegionYOffset>0</sca:ScanRegionYOffset>'
+        '<sca:ScanRegionWidth>$width</sca:ScanRegionWidth>'
+        '<sca:ScanRegionHeight>$height</sca:ScanRegionHeight>'
+        '</sca:ScanRegion>'
+        '<sca:ColorProcessing>$color</sca:ColorProcessing>'
+        '<sca:Resolution><sca:Width>$dpi</sca:Width><sca:Height>$dpi</sca:Height></sca:Resolution>';
+    final inputSource = switch (source) {
+      ScanSource.platen => 'Platen',
+      ScanSource.feeder => duplex ? 'ADFDuplex' : 'ADF',
+    };
+
     return '<sca:ScanTicket>'
         '<sca:JobDescription>'
         '<sca:JobName>ScanMe</sca:JobName>'
@@ -204,20 +223,14 @@ class WsdClient {
         '<sca:Format>$format</sca:Format>'
         // 0 means all pages lying in the feeder.
         '<sca:ImagesToTransfer>${source == ScanSource.feeder ? 0 : 1}</sca:ImagesToTransfer>'
-        '<sca:InputSource>${source == ScanSource.feeder ? 'ADF' : 'Platen'}</sca:InputSource>'
+        '<sca:InputSource>$inputSource</sca:InputSource>'
         '<sca:InputSize><sca:InputMediaSize>'
         '<sca:Width>$width</sca:Width><sca:Height>$height</sca:Height>'
         '</sca:InputMediaSize></sca:InputSize>'
-        '<sca:MediaSides><sca:MediaFront>'
-        '<sca:ScanRegion>'
-        '<sca:ScanRegionXOffset>0</sca:ScanRegionXOffset>'
-        '<sca:ScanRegionYOffset>0</sca:ScanRegionYOffset>'
-        '<sca:ScanRegionWidth>$width</sca:ScanRegionWidth>'
-        '<sca:ScanRegionHeight>$height</sca:ScanRegionHeight>'
-        '</sca:ScanRegion>'
-        '<sca:ColorProcessing>$color</sca:ColorProcessing>'
-        '<sca:Resolution><sca:Width>$dpi</sca:Width><sca:Height>$dpi</sca:Height></sca:Resolution>'
-        '</sca:MediaFront></sca:MediaSides>'
+        '<sca:MediaSides>'
+        '<sca:MediaFront>$side</sca:MediaFront>'
+        '${duplex ? '<sca:MediaBack>$side</sca:MediaBack>' : ''}'
+        '</sca:MediaSides>'
         '</sca:DocumentParameters>'
         '</sca:ScanTicket>';
   }

@@ -101,6 +101,28 @@ void main() {
     );
   });
 
+  test('asks for both sides only where the feeder can scan them', () {
+    String elements(String duplex) => _envelope(
+      '<wscn:ScannerConfiguration><wscn:FormatValue>jfif</wscn:FormatValue><wscn:ADF>'
+      '<wscn:ADFSupportsDuplex>$duplex</wscn:ADFSupportsDuplex>'
+      '<wscn:ADFFront><wscn:ADFMaximumSize><wscn:Width>8500</wscn:Width><wscn:Height>14000</wscn:Height>'
+      '</wscn:ADFMaximumSize></wscn:ADFFront></wscn:ADF></wscn:ScannerConfiguration>',
+    );
+    String ticket(String supported, {bool duplex = true}) => WsdClient.ticket(
+      WsdCapabilities.parse(elements(supported)),
+      ScanOptions(source: ScanSource.feeder, duplex: duplex),
+    );
+
+    final both = ticket('1');
+    expect(both, contains('<sca:InputSource>ADFDuplex</sca:InputSource>'));
+    expect(both, contains('<sca:MediaBack><sca:ScanRegion>'));
+    for (final front in [ticket('0'), ticket('true', duplex: false)]) {
+      expect(front, contains('<sca:InputSource>ADF</sca:InputSource>'));
+      expect(front, isNot(contains('MediaBack')));
+    }
+    expect(ticket('true'), both);
+  });
+
   test('scans a page from the glass plate', () async {
     final actions = <String>[];
     final client = WsdClient(

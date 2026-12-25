@@ -71,6 +71,7 @@ class ScanProfile {
     }
     return [
       options.source == ScanSource.feeder ? 'Feeder' : 'Glass',
+      if (options.source == ScanSource.feeder && options.duplex) 'both sides',
       options.color == ScanColor.gray ? 'Gray' : 'Color',
       '${options.resolution} dpi',
       options.paper?.name ?? 'Whole glass',
