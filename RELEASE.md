@@ -68,11 +68,14 @@ then, change `tracks: beta` in the workflow to `alpha`, the closed test.
 
 ### Automatic upload
 
-1. Let the service account of PhoneBlock upload ScanMe as well: Play Console, "Users and
-   permissions", the service account, add the app with the right to release to testing tracks.
-2. Store its JSON key as a secret of this repository. GitHub does not show the one stored for
-   PhoneBlock again; if the file is gone, make a new key for the account in the Google Cloud
-   Console.
+1. Create a service account of its own for ScanMe, so that its key reaches no other app. In the
+   Google Cloud Console, "IAM & Admin", "Service Accounts", create `scanme-release` without any
+   role, and make a JSON key for it. Its project needs the "Google Play Android Developer API"
+   enabled. Then invite the address of the account in the Play Console, "Users and permissions",
+   with access to ScanMe only: "View app information (read-only)" and "Release apps to testing
+   tracks".
+2. Store the JSON key as a secret of this repository, and delete the file or keep it in a safe
+   place.
 
        gh secret set PLAY_SERVICE_ACCOUNT_JSON < service-account.json
 
