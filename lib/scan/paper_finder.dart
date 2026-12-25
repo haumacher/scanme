@@ -345,12 +345,14 @@ Quad? findPaperByEdges(Uint8List gray, int w, int h) {
         if (area < 0.10) continue;
         // Every side has to run along an edge for the most part.
         final sides = [(a, 3, 0), (c, 0, 1), (b, 1, 2), (d, 2, 3)];
+        final parts = <double>[];
         var sum = 0.0, weakest = 1.0;
         for (final (line, from, to) in sides) {
           final (x0, y0) = points[from];
           final (x1, y1) = points[to];
           // A rim counts as little as an edge may: the sheet seen whole is the better find.
           final part = line.rim ? 0.45 : support(line, x0, y0, x1, y1);
+          parts.add(part);
           sum += part;
           if (part < weakest) weakest = part;
         }
@@ -360,8 +362,12 @@ Quad? findPaperByEdges(Uint8List gray, int w, int h) {
         final cx = (points[0].$1 + points[1].$1 + points[2].$1 + points[3].$1) / 4;
         final cy = (points[0].$2 + points[1].$2 + points[2].$2 + points[3].$2) / 4;
         var sheetInside = true;
-        final steps = <int>[], tones = <int>[], grounds = <int>[], atRims = <(int, int)>[];
-        for (final (line, from, to) in sides) {
+        final tones = <int>[], grounds = <int>[], atRims = <(int, int)>[];
+        // The sides that may lie in the shade: the tone, how much darker or brighter the sheet is
+        // farther in, and how much the ground beside the side differs, if any is in the picture.
+        final shaded = <(int, int, int?)>[];
+        for (var side = 0; side < 4; side++) {
+          final (line, from, to) = sides[side];
           final (x0, y0) = points[from];
           final (x1, y1) = points[to];
           final near = <int>[], beyond = <int>[], farBeyond = <int>[];
@@ -396,15 +402,19 @@ Quad? findPaperByEdges(Uint8List gray, int w, int h) {
             continue;
           }
           tones.add(here);
+          final ground = beyond.length < 8 ? null : _median(beyond);
+          final clear = parts[side] >= 0.9;
           // A side close to the rim of the picture has nothing beyond it to compare with.
-          if (beyond.length < 8) continue;
+          if (ground == null) {
+            if (clear) shaded.add((here, uneven, null));
+            continue;
+          }
           // The sheet may be lit unevenly, but less so than it differs from what is around it.
-          final ground = _median(beyond);
           grounds.add(ground);
           var step = (here - ground).abs();
           // Behind a line of print, or a fold, the sheet goes on: that is no edge of it.
           if (farBeyond.length >= 8) step = math.min(step, (here - _median(farBeyond)).abs());
-          steps.add(step);
+          if (clear) shaded.add((here, uneven, step));
           if (step < 8 || uneven > 12 && uneven > 0.6 * step) {
             sheetInside = false;
             break;
@@ -415,7 +425,20 @@ Quad? findPaperByEdges(Uint8List gray, int w, int h) {
           // A sheet has one color along all of its edges, as far as the light lets it: a side
           // that runs through something else, as the things beside the sheet, shows another.
           final middle = _median([...tones]);
-          if (tones.any((tone) => (tone - middle).abs() > math.max(25, 0.25 * middle))) continue;
+          // The shade of the phone or of a hand makes one side much darker than the others. It
+          // does so little by little, so that the sheet farther in is nearly as dark, and it
+          // leaves the edge as clear as it was. Only a sheet with ground on every side is given
+          // that: a line of print has more of the sheet beyond it.
+          final around = grounds.isEmpty ? middle : _median([...grounds]);
+          final onGround = grounds.every((ground) => (ground - around).abs() < (ground - middle).abs());
+          bool inShade(int tone) => shaded.any((side) {
+            final (here, uneven, beside) = side;
+            final step = beside ?? (here - around).abs();
+            return onGround && here == tone && here > 0.5 * middle && uneven <= 0.4 * step;
+          });
+          if (tones.any((tone) => (tone - middle).abs() > math.max(25, 0.25 * middle) && !inShade(tone))) {
+            continue;
+          }
         }
         if (atRims.isNotEmpty) {
           // At a rim the sheet goes on: what lies there looks like the sheet farther in, and

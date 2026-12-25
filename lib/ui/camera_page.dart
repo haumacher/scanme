@@ -1,8 +1,8 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../scan/paper_finder.dart';
 import '../scan/quad.dart';
@@ -134,7 +134,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     var found = findPaperInGray(gray, width, height);
     if (found != null && Platform.isAndroid) {
       // The frames come as the sensor lies in the phone, the view as the phone is held.
-      found = _turned(found, camera.description.sensorOrientation);
+      found = found.turned(quarterTurnsOfFrame(camera.description, camera.value.deviceOrientation));
     }
     if (found == null && _sheet != null && ++_missed < 4) {
       return;
@@ -143,17 +143,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     if (found != null || _sheet != null) {
       setState(() => _sheet = found);
     }
-  }
-
-  /// [quad] as it lies in a picture that is turned clockwise by [degrees].
-  static Quad _turned(Quad quad, int degrees) {
-    Corner turn(Corner c) => switch (degrees % 360) {
-      90 => (x: 1 - c.y, y: c.x),
-      180 => (x: 1 - c.x, y: 1 - c.y),
-      270 => (x: c.y, y: 1 - c.x),
-      _ => c,
-    };
-    return Quad(turn(quad.topLeft), turn(quad.topRight), turn(quad.bottomRight), turn(quad.bottomLeft));
   }
 
   Future<void> _take() async {
@@ -306,6 +295,23 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// By how many quarter turns clockwise a frame of [camera] has to be turned on Android to stand as
+/// the view does, with the phone held as [held] says.
+///
+/// The sensor is built into the phone with a turn of its own. The view turns along with the phone,
+/// the frames do not.
+int quarterTurnsOfFrame(CameraDescription camera, DeviceOrientation held) {
+  final sensor = camera.sensorOrientation ~/ 90;
+  final phone = switch (held) {
+    DeviceOrientation.portraitUp => 0,
+    DeviceOrientation.landscapeLeft => 1,
+    DeviceOrientation.portraitDown => 2,
+    DeviceOrientation.landscapeRight => 3,
+  };
+  // A camera on the front looks the other way, and so turns the other way.
+  return (camera.lensDirection == CameraLensDirection.front ? sensor + phone : sensor - phone) % 4;
 }
 
 /// Draws the outline of the sheet the camera sees.

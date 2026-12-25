@@ -56,6 +56,21 @@ void main() {
     });
   });
 
+  test('Quad.turned follows the picture', () {
+    const quad = Quad((x: 0.1, y: 0.2), (x: 0.8, y: 0.2), (x: 0.8, y: 0.7), (x: 0.1, y: 0.7));
+    void expectAt(Corner corner, double x, double y) {
+      expect(corner.x, closeTo(x, 1e-9));
+      expect(corner.y, closeTo(y, 1e-9));
+    }
+
+    expectAt(quad.turned(1).topLeft, 0.8, 0.1);
+    expectAt(quad.turned(2).topLeft, 0.9, 0.8);
+    expectAt(quad.turned(3).topLeft, 0.2, 0.9);
+    expectAt(quad.turned(-1).topLeft, 0.2, 0.9);
+    expect(quad.turned(4).toString(), quad.toString());
+    expect(quad.turned(1).isConvex, isTrue);
+  });
+
   group('warp', () {
     test('leaves the whole picture as it is', () {
       final picture = photoOf([(100, 100), (800, 100), (800, 1100), (100, 1100)]);
@@ -228,6 +243,39 @@ void main() {
       );
 
       expectNear(findPaper(photo), corners, width: 600, height: 800);
+    });
+
+    test('finds a sheet with one side in the shade of the phone', () {
+      // The left side is much darker than the others, and the end of the table shows at the top:
+      // together with the long sides of the sheet it must not be taken for the sheet.
+      final corners = [(110, 270), (850, 300), (800, 1125), (40, 1090)];
+      final photo = photoOf(corners, ground: 85);
+      img.fillRect(photo, x1: 0, y1: 0, x2: 899, y2: 12, color: img.ColorRgb8(20, 20, 20));
+      for (final pixel in photo) {
+        final light = math.min(1, 0.6 + pixel.x / 900);
+        pixel.setRgb(pixel.r * light, pixel.g * light, pixel.b * light);
+      }
+      // The edges alone have to tell, without the search for a bright patch that stands in for it.
+      final small = img.copyResize(photo, width: 192, height: 256, interpolation: img.Interpolation.average);
+      final gray = Uint8List(192 * 256);
+      for (final pixel in small) {
+        gray[pixel.y * 192 + pixel.x] = pixel.luminance.round();
+      }
+      expectNear(findPaperByEdges(gray, 192, 256), corners);
+      for (var turn = 0; turn < 4; turn++) {
+        final turned = turn == 0 ? photo : img.copyRotate(photo, angle: 90 * turn);
+        final found = findPaper(turned);
+        expect(found, isNotNull, reason: 'turned by $turn');
+        // Back to how the photo was taken, whatever corner is the first one.
+        final back = found!.turned(-turn).corners;
+        for (final (x, y) in corners) {
+          expect(
+            back.any((corner) => (corner.x * 900 - x).abs() < 20 && (corner.y * 1200 - y).abs() < 20),
+            isTrue,
+            reason: 'corner ($x, $y) in $found, turned by $turn',
+          );
+        }
+      }
     });
 
     test('is quick enough for the live view of a camera', () {

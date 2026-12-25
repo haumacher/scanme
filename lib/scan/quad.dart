@@ -31,6 +31,18 @@ class Quad {
     return Quad(moved[0], moved[1], moved[2], moved[3]);
   }
 
+  /// Where this quad lies once the picture is turned clockwise by [quarterTurns]. The corners stay
+  /// those of the paper: its top left corner may then be anywhere in the picture.
+  Quad turned(int quarterTurns) {
+    Corner turn(Corner c) => switch (quarterTurns % 4) {
+      1 => (x: 1 - c.y, y: c.x),
+      2 => (x: 1 - c.x, y: 1 - c.y),
+      3 => (x: c.y, y: 1 - c.x),
+      _ => c,
+    };
+    return Quad(turn(topLeft), turn(topRight), turn(bottomRight), turn(bottomLeft));
+  }
+
   /// Whether this is the whole picture, give or take what nobody sees.
   bool get isWhole {
     const whole = Quad.whole;
